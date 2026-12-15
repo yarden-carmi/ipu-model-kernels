@@ -1,7 +1,7 @@
 {# Preserve the seed's two coefficient digits, now with output channels
    on the multiply lanes. Select the input height lane in place. #}
 {% set iq = cr.qf_in0 ~ '.L' %}
-{% set oq = cr.qf_out0 ~ '.L' %}
+{% set oq = cr.output_dims ~ '.L' %}
 {% set ds = cr.full ~ '.L' %}
 {% set ip = (9 * in0_d3 + 127) // 128 + 4 %}
 {% set ob = (cout + 127) // 128 %}
@@ -12,26 +12,35 @@
 {% endmacro %}
 {% macro tap(b,y) %}
     {% set d = y-padding %}
-    SET LR10 LR7 ; SET LR13 LR14 ;;
+    SET LR10 LR7 ; SET LR13 LR14 ; SET LR9 CR0 ;;
     {% if d %}
     {{'INC' if d > 0 else 'DEC'}} LR13 {{d|abs}} ;;
     {% endif %}
     BLT.S LR13 CR0 skip_{{b}}_{{y}} ;;
     BGE.S LR13 {{cr.bounds}}.H skip_{{b}}_{{y}} ;;
     {% for i in range(d|abs) %}
-    {{'ADD' if d > 0 else 'SUB'}} LR10 LR10 {{cr.pitch}}.L ;;
+    {{'ADD' if d > 0 else 'SUB'}} LR10 LR10 {{cr.pitch}}.H ;;
     {% endfor %}
     SET LR9 LR6 ;;
-chunk_{{b}}_{{y}}:
-    BLT.S LR9 LR15 chunk_done_{{b}}_{{y}} ;;
-    DEC LR9 128 ; INC LR10 1 ; B chunk_{{b}}_{{y}} ;;
-chunk_done_{{b}}_{{y}}:
+    {% if in0_d3 > 128 %}
+lane_chunk_{{b}}_{{y}}:
+    BLT.S LR9 LR12 lane_ready_{{b}}_{{y}} ;;
+    DEC LR9 128 ; INC LR10 1 ; B lane_chunk_{{b}}_{{y}} ;;
+lane_ready_{{b}}_{{y}}:
+    {% endif %}
     SET LR11 CR0 ; LD.MULT R0 LR10 {{cr.in0}} ;;
 ic_{{b}}_{{y}}:
     LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
     MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ; BGE.S LR11 {{cr.last_ic}}.L tail_{{b}}_{{y}} ;;
     {# The residual uses the old R0, while the next channel loads into R0. #}
-    MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; ADD LR10 LR10 {{cr.pitch}}.H ; LD.MULT R0 LR10 {{cr.in0}} ; INC LR11 1 ; B ic_{{b}}_{{y}} ;;
+    {% set channel_step = in0_d2 * ((in0_d3 + 127) // 128) %}
+    {% if channel_step <= 255 %}
+    MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; INC LR11 1 ; INC LR10 {{channel_step}} ; LD.MULT R0 LR10 {{cr.in0}} ; B ic_{{b}}_{{y}} ;;
+    {% else %}
+    MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; INC LR11 1 ;;
+    {{adjust('LR10', channel_step)}}
+    LD.MULT R0 LR10 {{cr.in0}} ; B ic_{{b}}_{{y}} ;;
+    {% endif %}
 tail_{{b}}_{{y}}:
     MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ;;
     B next_{{b}}_{{y}} ;;
@@ -42,17 +51,16 @@ next_{{b}}_{{y}}:
 
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; SET LR14 CR0 ; SET LR12 CR0 ;;
-    DEC LR1 1 ; INC LR12 9 ; SET LR15 CR0 ;;
-    INC LR15 128 ;;
+    DEC LR1 1 ; INC LR12 128 ; SET LR15 CR0 ;;
 row:
-    SET LR4 CR0 ;;
+    SET LR4 CR0 ; SET LR15 LR3 ;;
     {{adjust('LR4', -padding)}}
 pixel:
-    SET LR8 CR0 ; SET LR2 CR0 ;;
+    SET LR8 CR0 ;;
     DEC LR8 1 ;;
     {% set b = 0 %}
 output_block:
-    SET LR6 LR4 ; SET LR7 LR3 ;;
+    SET LR6 LR4 ; SET LR7 LR15 ;;
     LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD ;;
@@ -68,18 +76,217 @@ next_x{{b}}:
     INC LR13 {{kw}} ;;
     BLT.S LR6 LR13 kx_{{b}} ;;
     {% if ob > 1 %}
-    INC LR2 1 ;;
-    BEQ LR2 {{cr.last_weight}}.L last_block ;;
+    BEQ LR8 {{cr.last_weight}}.L last_block ;;
     ACTIVATE.QUANTIZE {{act_out0}} {{ds}} {{cr.gather_limits}}.H {{cr.tmp}} LR1 ; INC LR1 1 ; B output_block ;;
 last_block:
     {% endif %}
     ACTIVATE.QUANTIZE {{act_out0}} {{ds}} {{cr.gather_limits}}.H {{cr.tmp}} LR1 ; INC LR1 1 ;;
     INC LR4 {{stride}} ;;
     BLT.S LR4 {{cr.ends}}.L pixel ;;
+    {% if false %}
+    {% if out0_d3 % 4 %}
+    MULT.EE LR0 CR0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ;;
+    {% for i in range(((-out0_d3) % 4) * ob) %}
+    ACTIVATE.QUANTIZE {{act_out0}} CR0.L {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ;;
+    {% endfor %}
+    {% endif %}
+    {% endif %}
     INC LR14 {{stride}} ;;
-    {% for i in range(stride) %}ADD LR3 LR3 {{cr.pitch}}.L ;;{% endfor %}
-next_row:
+    {% for i in range(stride) %}ADD LR3 LR3 {{cr.pitch}}.H ;;{% endfor %}
     BLT.S LR14 {{cr.ends}}.H row ;;
+    {% if cout % 128 == 0 %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ; SET LR7 CR0 ; DEC LR1 1 ;;
+    {{adjust('LR5', out0_d2)}}
+    {{adjust('LR6', out0_d3)}}
+copy_x:
+    SET LR3 CR0 ; SET LR2 LR4 ;;
+copy_y:
+    {% for i in range(ob) %}
+    LD.MULT.CYCLIC LR2 {{cr.tmp}} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{cr.gather_limits}}.H ; ACC.ADD.FIRST ; INC LR2 1 ;;
+    ACTIVATE.QUANTIZE {{act_out0}} {{ds}} {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ;;
+    {% endfor %}
+    {{adjust('LR2', (out0_d3 - 1) * ob)}}
+    INC LR3 1 ;;
+    BLT.S LR3 LR5 copy_y ;;
+    {{adjust('LR4', ob)}}
+    INC LR7 1 ;;
+    BLT.S LR7 LR6 copy_x ;;
+    HALT ;;
+    {% elif cout == 64 %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
+    SET LR9 CR0 ;;
+    DEC LR1 1 ; INC LR4 2 ;;
+    {{adjust('LR6', out0_d2)}}
+    {{adjust('LR7', out0_d3)}}
+packed_x:
+    SET LR5 CR0 ; SET LR0 LR2 ;;
+packed_y:
+    LD.MULT.CYCLIC LR0 {{cr.tmp}} LR3 ;;
+    BNE LR9 CR0 packed_second ;;
+    MULT.RC.VE LR3 CR1 0 LR3 {{ds}} {{cr.gather_limits}}.H ; ACC.STRIDE 64 off on LR3 ; INC LR9 1 ; B packed_advance ;;
+packed_second:
+    MULT.RC.VE LR3 CR1 0 LR3 {{ds}} {{cr.gather_limits}}.H ; ACC.STRIDE 64 off on LR4 ; SET LR9 CR0 ;;
+    ACTIVATE.QUANTIZE {{act_out0}} {{ds}} {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ;;
+packed_advance:
+    {{adjust('LR0', out0_d3)}}
+    INC LR5 1 ;;
+    BLT.S LR5 LR6 packed_y ;;
+    BEQ LR9 CR0 packed_next ;;
+    ACTIVATE.QUANTIZE {{act_out0}} {{cr.full}}.H {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ; SET LR9 CR0 ;;
+packed_next:
+    INC LR2 1 ; INC LR8 1 ;;
+    BLT.S LR8 LR7 packed_x ;;
+    HALT ;;
+    {% elif true %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
+    SET LR9 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+    DEC LR1 1 ; DEC LR9 1 ; INC LR10 128 ;;
+    {{adjust('LR11', out0_d2)}}
+    SET LR14 CR0 ;;
+    SET LR12 CR0 ;;
+    {{adjust('LR12', out0_d2)}}
+    MULT.EE LR0 CR0 0 LR0 {{ds}} {{cr.gather_limits}}.H ; ACC.ADD.FIRST ;;
+transpose_x:
+    SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+transpose_group:
+    SET LR7 CR0 ;;
+transpose_slot:
+    SET LR8 CR0 ; ADD LR0 LR2 LR5 ;;
+transpose_y:
+    {% if cout % 32 == 0 %}
+    LD.MULT R0 LR0 {{cr.tmp}} ;;
+    MULT.EE LR6 CR1 0 LR14 {{ds}} {{cr.gather_limits}}.H ; AGG.SUM.FIRST LR9 {{cr.last_ic}}.H ; INC LR9 1 ; INC LR0 {{ob}} ; INC LR8 1 ;;
+    {% else %}
+    BGE.S LR4 {{cr.gather_limits}}.L transpose_zero ;;
+    LD.MULT R0 LR0 {{cr.tmp}} ;;
+    MULT.EE LR6 CR1 0 LR14 {{ds}} {{cr.gather_limits}}.H ; AGG.SUM.FIRST LR9 {{cr.last_ic}}.H ; INC LR9 1 ; B transpose_advance ;;
+transpose_zero:
+    MULT.EE LR0 CR0 0 LR0 {{ds}} {{cr.gather_limits}}.H ; AGG.SUM.FIRST LR9 {{cr.last_ic}}.H ; INC LR9 1 ;;
+transpose_advance:
+    INC LR0 {{ob}} ; INC LR8 1 ;;
+    {% endif %}
+    ADD LR13 LR9 CR1 ;;
+    BLT.S LR13 LR10 transpose_not_full ;;
+    ACTIVATE.QUANTIZE {{act_out0}} {{ds}} {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ;;
+    SET LR9 CR0 ; MULT.EE LR0 CR0 0 LR0 {{ds}} {{cr.gather_limits}}.H ; ACC.ADD.FIRST ;;
+    DEC LR9 1 ;;
+transpose_not_full:
+    BLT.S LR8 {{cr.output_dims}}.H transpose_y ;;
+    INC LR4 1 ; INC LR6 1 ; INC LR7 1 ;;
+    BLT.S LR6 LR10 transpose_channel_ok ;;
+    SET LR6 CR0 ; INC LR5 1 ;;
+transpose_channel_ok:
+    BLT.S LR7 LR11 transpose_slot ;;
+    BLT.S LR9 CR0 transpose_group_done ;;
+    BLT.S LR4 {{cr.gather_limits}}.L transpose_regular_store ;;
+    ACTIVATE.QUANTIZE {{act_out0}} {{cr.full}}.H {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ; B transpose_stored ;;
+transpose_regular_store:
+    ACTIVATE.QUANTIZE {{act_out0}} {{ds}} {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ;;
+transpose_stored:
+    SET LR9 CR0 ; MULT.EE LR0 CR0 0 LR0 {{ds}} {{cr.gather_limits}}.H ; ACC.ADD.FIRST ;;
+    DEC LR9 1 ;;
+transpose_group_done:
+    BLT.S LR4 {{cr.gather_limits}}.L transpose_group ;;
+    {{adjust('LR2', out0_d3 * ob)}}
+    INC LR3 1 ;;
+    BLT.S LR3 LR12 transpose_x ;;
+    HALT ;;
+    {% elif cout == 64 %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    DEC LR0 1 ; DEC LR1 1 ; INC LR4 2 ;;
+    SET LR6 CR0 ; SET LR7 CR0 ;;
+    {{adjust('LR6', (out0_d3 + 1) // 2)}}
+    {{adjust('LR7', out0_d2)}}
+pack_row:
+    SET LR8 CR0 ;;
+pack_pair:
+    LD.MULT.CYCLIC LR0 {{cr.tmp}} LR2 ; INC LR0 1 ;;
+    MULT.RC.VE LR2 CR1 0 LR2 {{ds}} {{cr.gather_limits}}.H ; ACC.STRIDE 64 off on LR3 ;;
+    {% if out0_d3 % 2 %}
+    SET LR9 LR8 ;;
+    INC LR9 1 ;;
+    BGE.S LR9 LR6 pack_odd ;;
+    {% endif %}
+    LD.MULT.CYCLIC LR0 {{cr.tmp}} LR2 ; INC LR0 1 ;;
+    MULT.RC.VE LR2 CR1 0 LR2 {{ds}} {{cr.gather_limits}}.H ; ACC.STRIDE 64 off on LR4 ;;
+    {% if out0_d3 % 2 %}
+    B pack_store ;;
+pack_odd:
+    MULT.EE LR2 CR0 0 LR2 {{ds}} {{cr.gather_limits}}.H ; ACC.STRIDE 64 off on LR4 ;;
+pack_store:
+    {% endif %}
+    ACTIVATE.QUANTIZE {{act_out0}} {{ds}} {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ; INC LR8 1 ;;
+    BLT.S LR8 LR6 pack_pair ;;
+    {% if out0_d3 % 4 == 1 %}
+    MULT.EE LR2 CR0 0 LR2 {{ds}} {{cr.gather_limits}}.H ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE {{act_out0}} CR0.L {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ;;
+    {% endif %}
+    INC LR5 1 ;;
+    BLT.S LR5 LR7 pack_row ;;
+    HALT ;;
+    {% else %}
+    {# Pack four adjacent pixels, preserving the channel-major lane order. #}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0 ;;
+    SET LR5 CR0 ; SET LR6 CR0 ; DEC LR1 1 ;;
+    SET LR10 CR0 ; SET LR11 CR0 ; SET LR13 CR0 ;;
+    SET LR14 CR0 ; SET LR15 CR0 ;;
+    {{adjust('LR10', out0_d3)}}
+    {{adjust('LR11', out0_d2)}}
+    {{adjust('LR13', cout)}}
+    INC LR14 128 ; INC LR15 4 ;;
+generic_row:
+    SET LR5 CR0 ;;
+generic_group:
+    SET LR8 CR0 ; SET LR3 CR0 ;;
+    DEC LR3 1 ;;
+    MULT.EE LR0 CR0 0 LR0 {{ds}} {{cr.gather_limits}}.H ; ACC.ADD.FIRST ;;
+generic_slot:
+    SET LR2 CR0 ; SET LR7 CR0 ;;
+generic_channel:
+    BGE.S LR5 LR10 generic_zero ;;
+    LD.MULT R0 LR6 {{cr.tmp}} ;;
+    MULT.EE LR2 CR1 0 LR0 {{ds}} {{cr.gather_limits}}.H ; AGG.SUM.FIRST LR3 {{cr.last_ic}}.H ; INC LR3 1 ;;
+    B generic_advance ;;
+generic_zero:
+    MULT.EE LR0 CR0 0 LR0 {{ds}} {{cr.gather_limits}}.H ; AGG.SUM.FIRST LR3 {{cr.last_ic}}.H ; INC LR3 1 ;;
+generic_advance:
+    INC LR2 1 ; INC LR7 1 ;;
+    BLT.S LR2 LR14 generic_not_block ;;
+    SET LR2 CR0 ; BGE.S LR5 LR10 generic_not_block ;;
+    INC LR6 1 ;;
+generic_not_block:
+    SET LR9 LR3 ;;
+    INC LR9 1 ;;
+    BLT.S LR9 LR14 generic_not_full ;;
+    ACTIVATE.QUANTIZE {{act_out0}} {{ds}} {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ;;
+    SET LR3 CR0 ;;
+    DEC LR3 1 ;;
+    MULT.EE LR0 CR0 0 LR0 {{ds}} {{cr.gather_limits}}.H ; ACC.ADD.FIRST ;;
+generic_not_full:
+    BLT.S LR7 LR13 generic_channel ;;
+    {% if cout % 128 %}
+    BGE.S LR5 LR10 generic_no_tail ;;
+    INC LR6 1 ;;
+generic_no_tail:
+    {% endif %}
+    INC LR5 1 ; INC LR8 1 ;;
+    BLT.S LR8 LR15 generic_slot ;;
+    {% if (4 * cout) % 128 %}
+    ACTIVATE.QUANTIZE {{act_out0}} {{cr.last_weight}}.H {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ;;
+    {% endif %}
+    BLT.S LR5 LR10 generic_group ;;
+    INC LR4 1 ;;
+    BLT.S LR4 LR11 generic_row ;;
+    HALT ;;
+    {% if false %}
     {# Reorder the channel-lane intermediate into channel planes. #}
     SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
     DEC LR1 1 ; SET LR10 CR0 ;;
@@ -134,3 +341,5 @@ gather_pair_done:
 gather_next_channel:
     BLT.S LR10 {{cr.gather_limits}}.L gather_channel ;;
     HALT ;;
+    {% endif %}
+    {% endif %}
