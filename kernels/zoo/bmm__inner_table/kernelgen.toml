@@ -12,8 +12,8 @@ rows = [0, 3, 2]
 pack = 2
 [lut.out0]
 range_mode = 2
-range_exp = 2
+range_exp = 3
 [format.guard]
-format = "e6"
+format = "e5"
 [format.tmp]
-format = "e6"
+format = "e5"
