@@ -62,13 +62,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 6, 1, 128], [768, 128, 768, 1], 0), _v(ins[1], [1, 6, 1, 128], [768, 128, 768, 1], 0))
+    r0 = aten.cat.default([_v(ins[0], [1, 512, 512], [262144, 512, 1], 0), module.bin_score], -1)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([_v(ins[2], [1, 6, 511, 128], [392448, 65408, 128, 1], 0), _v(op0, [1, 6, 1, 128], [768, 128, 128, 1], 0)], 2)
+    r0 = aten.cat.default([_v(op0, [1, 512, 513], [262656, 513, 1], 0), module.op1_const0], 1)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 6, 512, 128])}
+    r0 = aten.add.Tensor(_v(op1, [1, 513, 513], [263169, 513, 1], 0), module.op2_const0)
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 513, 513]), "out1": _out(op2, [1, 513, 513])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    return {}
+    n, h, w = (params[f"in0_d{i}"] for i in range(3))
+    base = torch.zeros((n, h + 1, w + 1), dtype=module.bin_score.dtype)
+    base[:, :h, w:] = module.bin_score
+    base[:, h:, :] = module.op1_const0
+    operand = module.op2_const0.expand_as(base)
+    pad = (-(w + 1)) % 128
+    return {"base": torch.nn.functional.pad(base, (0, pad)).reshape(-1, 128),
+            "operand": torch.nn.functional.pad(operand, (0, pad)).reshape(-1, 128)}
