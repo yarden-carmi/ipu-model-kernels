@@ -8,12 +8,12 @@
 {% set full_window = dw and in0_d3 >= kw and not short_sweep %}
 {% set clip_y = false %}
 {% set center = clip_y and in0_d3 >= kw and padding > 0 %}
-{% set digits = 3 if short_sweep else 4 %}
+{% set digits = 4 %}
 {% macro bounded(x) %}{{ '0' if short_sweep and x >= padding and out0_d3 - 1 + x - padding < in0_d3 else '1' }}{% endmacro %}
-{% set samples = 32 if act_out0 == 'sigmoid' else 16 %}
+{% set samples = 64 %}
 {# The pixel-major scratch mixes channels with different magnitudes. Carry
    residuals so that large values in one channel do not erase another. #}
-{% set stage_digits = 1 %}
+{% set stage_digits = 7 %}
 {% macro products(tag, n) %}
     LD.MULT.CYCLIC LR15 {{cr.in0}} LR0 ;;
     LD.MULT R0 LR9 {{cr.weights}} ; INC LR15 1 ;;
@@ -54,11 +54,10 @@
 {% for d in range(digits) %}
     MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; ACC.ADD
     ; INC LR9 {{5 - digits if loop.last else 1}}
-    {% if loop.last and ib <= 255 %}; INC LR15 {{ib}}{% endif %}
     {% if not loop.last or (x + 1 < kw and bounded(x + 1) == '0') %}; LD.MULT R0 LR9 {{cr.weights}}{% endif %}
     ;;
 {% endfor %}
-    {% if ib > 255 %}{{xstep('LR15')}}{% endif %}
+    {{xstep('LR15')}}
 {% if bounded(x) == '1' %}
 next_x{{x}}:
 {% endif %}
@@ -169,7 +168,7 @@ zero_{{tag}}:
 {# Pack the channel vectors of one or two pixels into the consumer's rows.
    Scratch is pixel-major, each pixel occupying ob channel blocks. #}
 {% macro output_group(tag, pixels) %}
-{% set nrows = (pixels * cout + 127) // 128 %}
+{% set nrows = (2 * cout + 127) // 128 + 1 %}
 {% set total = pixels * cout %}
 {% for row in range(nrows) %}
 {% set start = row * 128 %}
@@ -220,15 +219,12 @@ pack_{{tag}}_{{row}}_{{j}}:
 {% endmacro %}
 
 {% macro stage(active, tag) %}
-    {{activate(tag, active)}}
-{% if act_out0 == 'sigmoid' and not dw %}
-    SET LR11 {{cr.window_end}} ;;
-    LD.MULT R0 LR11 {{cr.weights}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD ;;
-    ACTIVATE.QUANTIZE relu {{active}} {{oq}} {{cr.tmpout}} LR1 ;;
-{% else %}
-    ACTIVATE.QUANTIZE identity {{active}} {{oq}} {{cr.tmpout}} LR1 ;;
-{% endif %}
+{% for d in range(stage_digits - 1) %}
+    ACTIVATE.QUANTIZE identity {{active}} {{iq}} {{cr.tmpout}} LR1 ;;
+    LD.MULT R0 LR1 {{cr.tmpout}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.SUB ; INC LR1 1 ;;
+{% endfor %}
+    ACTIVATE.QUANTIZE identity {{active}} {{iq}} {{cr.tmpout}} LR1 ;;
 {% if false %}
 {% if short_sweep %}
     // Recover the spill residual directly, without loading a vector of -1s.
@@ -263,7 +259,6 @@ pack_{{tag}}_{{row}}_{{j}}:
 {% endfor %}
 {% endif %}
 row:
-    SET LR1 CR0 ;;
     SET LR6 CR0 ; SET LR8 LR4 {% if dw %}; SET LR7 LR5{% endif %} ;;
     {% if padding or (dw and kh > 1) %}
     {% if padding %}DEC LR6 {{padding}}{% endif %}{% if padding and dw and kh > 1 %} ; {% endif %}{% if dw and kh > 1 %}INC LR7 {{kh - 1}}{% endif %} ;;
@@ -359,21 +354,86 @@ tail:
     BLT.S LR6 {{cr.output_dims}}.H pixel ;;
 {% endif %}
     SET LR3 LR5 ; SET LR8 LR4 ; SET LR2 LR5 ;;
+    B next_output_row ;;
     {% if padding %}INC LR2 {{padding}} ;;{% endif %}
     SET LR4 CR0 ; SET LR9 CR0 ;;
-    {{number('LR10', out0_d3 * ((cout + 127) // 128))}}
+    {{number('LR10', ((out0_d3 + 1) // 2) * ((2 * cout + 127) // 128 + 1))}}
     BEQ LR2 CR0 pack_begin ;;
 pack_y_offset:
     ADD LR4 LR4 LR10 ; DEC LR2 1 ; BNE LR2 CR1 pack_y_offset ;;
 pack_begin:
-    {{number('LR14', out0_d3)}}
+{% if out0_d3 // 2 %}
+    {{number('LR14', out0_d3 // 2)}}
 pack_pairs:
-    {{output_group('pair', 1)}}
-    INC LR9 {{ob}} ; DEC LR14 1 ; BNE LR14 CR1 pack_pairs ;;
+    {{output_group('pair', 2)}}
+    INC LR9 {{2 * ob}} ; DEC LR14 1 ; BNE LR14 CR1 pack_pairs ;;
+{% endif %}
+{% if out0_d3 % 2 %}
+    {{output_group('last', 1)}}
+{% endif %}
+next_output_row:
     SET LR5 LR3 ; SET LR4 LR8 ;;
     INC LR5 {{stride}} ; ADD LR4 LR4 {{cr.pitch}}.L ;;
 {% if stride == 2 %}ADD LR4 LR4 {{cr.pitch}}.L ;;{% endif %}
     BLT.S LR5 {{cr.output_dims}}.L row ;;
+    SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+    SET LR8 CR0 ;;
+transpose_channel:
+    SET LR9 CR0 ; SET LR12 LR3 ;;
+transpose_row:
+    MULT.EE LR0 CR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; SET LR5 CR0 ;;
+    DEC LR5 1 ;;
+{% set op = 9 if out0_d2 == 14 else 1 %}
+{% for slot in range(op) %}
+    {{number('LR7', out0_d3)}}
+    BGE.S LR9 LR7 transpose_store ; SET LR6 LR12 ;;
+    {{number('LR7', out0_d2 - 1)}}
+    LD.MULT R0 LR6 {{cr.tmpout}} ;;
+{% if out0_d2 > 1 %}
+transpose_y_{{slot}}:
+{% for d in range(stage_digits) %}
+{% if not loop.last %}
+    MULT.EE {{'LR2' if dw else 'LR0'}} CR1 0 LR0 {{ds}} {{iq}} ; AGG.SUM{{'.FIRST' if loop.first else ''}} LR5 {{cr.one_ds}}.L {% if loop.first %}; INC LR5 1{% endif %} ; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmpout}} ;;
+{% else %}
+    MULT.EE {{'LR2' if dw else 'LR0'}} CR1 0 LR0 {{ds}} {{iq}} ; AGG.SUM LR5 {{cr.one_ds}}.L ; ADD LR6 LR6 {{cr.pitch}}.H ; DEC LR7 1 ;;
+{% endif %}
+{% endfor %}
+    LD.MULT R0 LR6 {{cr.tmpout}} ; BNE LR7 CR0 transpose_y_{{slot}} ;;
+{% endif %}
+{% for d in range(stage_digits) %}
+    MULT.EE {{'LR2' if dw else 'LR0'}} CR1 0 LR0 {{ds}} {{iq}} ; AGG.SUM{{'.FIRST' if loop.first else ''}} LR5 {{cr.one_ds}}.L {% if loop.first %}; INC LR5 1{% endif %}{% if not loop.last %}; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmpout}}{% endif %} ;;
+{% endfor %}
+    INC LR9 1 ; INC LR12 {{stage_digits * ob}} ;;
+{% endfor %}
+transpose_store:
+    SET LR13 LR12 ;;
+    {{activate('transpose', ds)}}
+    SET LR12 LR13 ;;
+{% if out0_d3 % op %}
+    {{number('LR7', out0_d3)}}
+    BEQ LR9 LR7 transpose_store_tail ;;
+{% endif %}
+    ACTIVATE.QUANTIZE identity {{cr.tapstep}}.H {{oq}} {{cr.out0}} LR4 ;;
+{% if out0_d3 % op %}
+    B transpose_stored ;;
+transpose_store_tail:
+    ACTIVATE.QUANTIZE identity {{cr.one_ds}}.H {{oq}} {{cr.out0}} LR4 ;;
+transpose_stored:
+{% endif %}
+    INC LR4 1 ;;
+    {{number('LR7', out0_d3)}}
+    BLT.S LR9 LR7 transpose_row ;;
+    INC LR8 1 ; INC LR2 1 ;;
+{% if dw %}
+    {{number('LR7', 128)}}
+    BLT.S LR2 LR7 transpose_same_block ;;
+    SET LR2 CR0 ; INC LR3 {{stage_digits}} ;;
+transpose_same_block:
+{% else %}
+    INC LR3 {{stage_digits}} ;;
+{% endif %}
+    {{number('LR7', cout)}}
+    BLT.S LR8 LR7 transpose_channel ;;
     HALT ;;
 {% if false %}
     # Gather preactivations into channel-local spatial rows before the LUT.
