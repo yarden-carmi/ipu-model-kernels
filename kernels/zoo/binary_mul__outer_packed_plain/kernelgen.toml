@@ -1,21 +1,16 @@
 chain = ["binary"]
-chain_in = ["in0", "in1"]
+chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Handed layouts: in0 lanes=0 rows=[2,1] pack=min(64,128//d0); in1 lanes=2 rows=[0,1]; out0 lanes=3 rows=[0,1,2]. out[b,c,s,t]=in0[b,c,s]*in1[b,c,t]: in0 scalar is lane b+(c%pack)*B of its row, selected by MULT.RC.VE src from R0; in1 streamed through R_CYCLIC over t."
 
 [layout.in0]
-lanes = 0
-rows = [2, 1]
-pack = "min(64, 128 // d0)"
+lanes = 2
+rows = [0, 1, 3]
+pack = 4
+
 [view.in0]
 kind = "whole"
 
-[layout.in1]
-lanes = 2
-rows = [0, 1]
-[view.in1]
-kind = "whole"
-
 [layout.out0]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 2
+rows = [0, 1, 3]
+pack = 4
