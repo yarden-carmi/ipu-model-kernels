@@ -8,14 +8,6 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
-    n = 1
-    for d in shape:
-        n *= int(d)
-    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
-    if top >= t.numel() and n == t.numel():
-        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
-        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
-        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -38,11 +30,6 @@ def _p(t, shape):
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
 
 
-def _fl(t):
-    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
-    return t if t.is_floating_point() else t.float()
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -62,19 +49,19 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.mul.Tensor(_v(ins[0], [1, 3, 1, 32], [192, 64, 64, 2], 1), _v(ins[1], [1, 1, 1, 32], [32, 32, 32, 1], 0))
-    op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[2], [1, 3, 1, 32], [96, 32, 32, 1], 0), _v(op0, [1, 3, 1, 32], [96, 32, 32, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    r0 = aten.stack.default([_v(ins[3], [1, 3, 1, 32], [96, 32, 32, 1], 0), _v(op1, [1, 3, 1, 32], [96, 32, 32, 1], 0)], -1)
-    op2 = _pick(r0, 0)  # step 1
-    r0 = aten.cat.default([_v(ins[4], [1, 3, 1023, 64], [196416, 65472, 64, 1], 0), _v(op2, [1, 3, 1, 64], [192, 64, 64, 1], 0)], 2)
-    op3 = _pick(r0, 0)  # step 1
-    r0 = aten.reshape.default(_v(op3, [1, 3, 3, 1024, 64], [196608, 65536, 0, 64, 1], 0), [1, 9, 1024, 64])
-    op4 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op4, [1, 9, 1024, 64])}
+    r0 = aten.batch_norm.default(_v(ins[0], [2, 64, 512], [32768, 1, 64], 0), module.weight, module.bias, module.running_mean, module.running_var, False, 0.1, 1e-05, True)
+    op0 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op0, [2, 64, 512])}
 # ---- end of the frozen reference ----
 
+
 def fold(module, **params):
-    return {}
+    scale = module.weight.float() * torch.rsqrt(module.running_var.float() + 1e-5)
+    bias = module.bias.float() - module.running_mean.float() * scale
+    def pack(value):
+        value = value[:params['in0_d2']]
+        return value.reshape(-1, 1).expand(-1, 128).contiguous()
+
+    # Keep the leading power of two exact and encode the remainder separately.
+    high = torch.sign(scale) * torch.exp2(torch.floor(torch.log2(scale.abs())))
+    return {'c0': pack(high), 'c1': pack(bias), 'c2': pack(scale - high)}

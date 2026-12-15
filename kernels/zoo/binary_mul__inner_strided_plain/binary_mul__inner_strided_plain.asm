@@ -1,47 +1,45 @@
-{# First draft: reproduce the cached prefix, one channel plane at a time. #}
+{# Gather one pixel per lane while applying the three affine terms. #}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR2 1 ;;
-{% for h in range(in4_d1) %}
-{% for copy in range(out0_d1 // in4_d1) %}
-    SET LR1 CR0 ;;
-{% for i in range(h) %}    ADD LR1 LR1 LR15 ;;
-{% endfor %}
-    LD.MULT.CYCLIC LR1 {{ cr.in4 }} LR0 ;;
-    SET LR3 CR0 ;;
-prefix_{{h}}_{{copy}}:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.ds_tail }}.L {{ cr.qf_in4 }}.L ; ACC.ADD.FIRST ; INC LR1 1 ; INC LR3 1 ; LD.MULT.CYCLIC LR1 {{ cr.in4 }} LR0 ;;
-    ACTIVATE.QUANTIZE identity {{ cr.ds_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; BLT.S LR3 LR15 prefix_{{h}}_{{copy}} ;;
-    {# Build the new final cache row from the head's interleaved values. #}
-    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
-{% for i in range(h // 2) %}    INC LR3 1 ;;
-{% endfor %}
-    INC LR5 128 ; LD.MULT R0 LR0 {{ cr.in1 }} ;;
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR5 ; INC LR4 {{ (h % 2) * 64 + 129 }} ;;
-    MULT.RC.VE LR4 CR1 0 LR0 {{ cr.ds_tail }}.L {{ cr.qf_in0 }}.L ; ACC.STRIDE 64 on off LR0 ;;
-    ACTIVATE.QUANTIZE identity {{ cr.ds_tail }}.L {{ cr.qf_in0 }}.L {{ cr.tmp }} LR0 ;;
-    LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{ cr.ds_tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE identity {{ cr.ds_tail }}.L {{ cr.qf_in0 }}.L {{ cr.tmp }} LR0 ;;
-    LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.ds_tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    SET LR3 CR0 ;;
-{% for i in range(h) %}    INC LR3 1 ;;
-{% endfor %}
-    LD.MULT.CYCLIC LR3 {{ cr.in2 }} LR0 ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.ds_tail }}.L {{ cr.qf_in2 }}.L ; ACC.ADD ;;
-    ACTIVATE.QUANTIZE identity {{ cr.ds_tail }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR0 ;;
-    LD.MULT.CYCLIC LR3 {{ cr.in3 }} LR0 ;;
-{% for part in range(2) %}
-{% if part %}    LD.MULT.CYCLIC LR0 {{ cr.tmp }} LR0 ;;
-{% endif %}
-{% for j in range(in3_d3 // 8) %}
-    SET LR4 LR8 ; SET LR5 LR9 ; SET LR6 LR10 ;;
-    SET LR7 LR11 ; ADDBI LRD4 {{ j * 8 }} ;;
-    ADDBI LRD6 {{ j * 16 + part }} ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.ds_tail }}.L {% if part %}{{ cr.qf_out0 }}{% else %}{{ cr.qf_in3 }}{% endif %}.L ; ACC.RESHAPE LRD4 LRD6 0 ;;
-{% endfor %}
-{% endfor %}
-    ACTIVATE.QUANTIZE identity {{ cr.ds_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
-{% endfor %}
-{% endfor %}
+    INC LR1 128 ; INC LR2 128 ; SET LR5 CR0 ;;
+    INC LR2 128 ; SET LR6 CR0 ; SET LR10 CR0 ;;
+    DEC LR5 1 ;;
+channel:
+    LD.MULT.CYCLIC LR10 {{ cr.c0 }} LR0 ; SET LR7 CR0 ;;
+    LD.MULT.CYCLIC LR10 {{ cr.c2 }} LR1 ; SET LR3 LR6 ;;
+    LD.MULT.CYCLIC LR10 {{ cr.c1 }} LR2 ; SET LR13 CR0 ;;
+    {% if in0_d2 > 128 %}
+    SET LR15 LR6 ;;
+channel_block:
+    BLT.S LR15 {{ cr.lane_count }} channel_block_done ;;
+    DEC LR15 128 ; INC LR13 1 ; BGE.S LR15 {{ cr.lane_count }} channel_block ;;
+channel_block_done:
+    SET LR3 LR15 ;;
+    {% endif %}
+batch:
+    SET LR8 CR0 ; SET LR11 LR13 ;;
+    {% if in0_d0 > 1 %}
+    BEQ LR7 CR0 batch_base_done ;;
+    {% for i in range(in0_d0 - 1) %}ADD LR11 LR11 LR14 ;;{% endfor %}
+batch_base_done:
+    NOP ;;
+    {% endif %}
+chunk_loop:
+    SET LR4 LR11 ; SET LR9 CR0 ;;
+    LD.MULT R0 LR4 {{ cr.in0 }} ; DEC LR9 1 ;;
+pixel:
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR9 {{ cr.one }}.L ; INC LR9 1 ;;
+    MULT.RC.VE LR1 LR3 0 LR0 {{ cr.active }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR9 {{ cr.one }}.L ;;
+    MULT.RC.VE LR2 CR1 0 LR0 {{ cr.active }}.L {{ cr.qf_c1 }}.L ; AGG.SUM LR9 {{ cr.one }}.L ; ADD LR4 LR4 {{ cr.blocks }} ; LD.MULT R0 LR4 {{ cr.in0 }} ; BLT.S LR9 {{ cr.pixel_limit }} pixel ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.active }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR8 1 ; ADD LR11 LR11 LR12 ;;
+    SET LR15 CR0 ;;
+    INC LR15 {{ (out0_d2 + 127) // 128 }} ;;
+    BLT.S LR8 LR15 chunk_loop ;;
+    SET LR15 CR0 ;;
+    INC LR15 {{ out0_d0 }} ; INC LR7 1 ;;
+    BLT.S LR7 LR15 batch ;;
+    SET LR15 CR0 ;;
+    {% for i in range(out0_d1 // 128) %}INC LR15 128 ;; {% endfor %}
+    INC LR15 {{ out0_d1 % 128 }} ;;
+    INC LR6 1 ; INC LR10 1 ;;
+    BLT.S LR6 LR15 channel ;;
     HALT ;;
