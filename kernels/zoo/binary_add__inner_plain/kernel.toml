@@ -5,11 +5,6 @@ formats = ["e1", "e2"]
 type = "str"
 choices = ["none"]
 default = "none"
-[params.const]
-type = "int"
-min = 0
-max = 1
-default = 1
 [params.inner]
 type = "int"
 min = 0
@@ -33,67 +28,56 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 8
+default = 1
 [params.in0_d2]
-type = "int"
-min = 1
-max = 16384
-default = 64
-[params.in0_d3]
 type = "int"
 min = 128
 max = 16384
 multiple_of = 128
-default = 256
-[params.out0_d0]
-type = "int"
-min = 1
-max = 1024
-default = 1
-[params.out0_d1]
+default = 768
+[params.in1_d1]
 type = "int"
 min = 1
 max = 16384
-default = 8
+default = 6
+[params.in2_d2]
+type = "int"
+min = 1
+max = 16384
+default = 511
 [params.out0_d2]
 type = "int"
 min = 1
 max = 16384
-default = 64
-[params.out0_d3]
-type = "int"
-min = 128
-max = 16384
-multiple_of = 128
-default = 256
+default = 512
 [derived]
 full = "halves(ds(128), ds(0))"
-input_rows = "out0_d0 * out0_d1 * out0_d2 * (out0_d3 // 128)"
-group_rows = "9 * out0_d3 // 128"
-group_stride = "ceil(9 * out0_d3 / 1024) * 8"
-groups = "ceil(out0_d2 / 9)"
-channels = "out0_d0 * out0_d1"
-last_rows = "((out0_d2 - 1) % 9 + 1) * out0_d3 // 128"
+channels = "in1_d1"
+copies = "in2_d2 - 1"
+ostep = "out0_d2"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
+shape = ["in0_d0", "in0_d1", "in0_d2"]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
+shape = [1, "in1_d1", 1, 128]
+range = [-2, 2]
+[inputs.in2]
+shape = ["in0_d0", "in1_d1", "in2_d2", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "groups", "group_stride", 128]
+shape = ["in0_d0", "in1_d1", "out0_d2", 128]
 [abi]
 in0 = "CR2"
 in1 = "CR3"
+in2 = "CR15"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
+qf_in2 = "CR9"
+ostep = "CR10"
 full = "CR8"
-group_rows = "CR9"
-group_stride = "CR10"
-groups = "CR11"
+copies = "CR14"
 channels = "CR12"
-last_rows = "CR13"
-input_rows = "CR14"
+in2_d2 = "CR13"
 [cases.default]
