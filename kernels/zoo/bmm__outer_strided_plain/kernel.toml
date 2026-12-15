@@ -1,51 +1,68 @@
 [kernel]
 op = "bmm"
 formats = ["e2"]
+
 [params]
-b = {type="int", min=1, max=65535, default=12}
-k = {type="int", min=16, max=65535, multiple_of=16, default=64}
-m = {type="int", min=1, max=65535, default=50}
-n = {type="int", min=1, max=65535, default=50}
+b = {type="int", min=1, max=65535, default=6}
+k = {type="int", min=1, max=65535, default=128}
+m = {type="int", min=1, max=65535, default=1}
+n = {type="int", min=1, max=65535, default=1024}
 in0_d0 = {type="int", min=1, max=65535, default=1}
-in0_d1 = {type="int", min=1, max=65535, default=50}
-in0_d2 = {type="int", min=1, max=8388480, default=768}
+in0_d1 = {type="int", min=1, max=65535, default=6}
+in0_d2 = {type="int", min=1, max=65535, default=1}
+in0_d3 = {type="int", min=1, max=65535, default=128}
+in0_d4 = {type="int", min=1, max=65535, default=2}
 in1_d0 = {type="int", min=1, max=65535, default=1}
-in1_d1 = {type="int", min=1, max=65535, default=50}
-in1_d2 = {type="int", min=1, max=8388480, default=768}
+in1_d1 = {type="int", min=1, max=65535, default=6}
+in1_d2 = {type="int", min=1, max=8388480, default=1024}
+in1_d3 = {type="int", min=1, max=65535, default=128}
 out0_d0 = {type="int", min=1, max=65535, default=1}
-out0_d1 = {type="int", min=1, max=65535, default=12}
-out0_d2 = {type="int", min=1, max=65535, default=50}
-out0_d3 = {type="int", min=1, max=65535, default=50}
+out0_d1 = {type="int", min=1, max=65535, default=6}
+out0_d2 = {type="int", min=1, max=65535, default=1}
+out0_d3 = {type="int", min=1, max=65535, default=1024}
+
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "ceil(in0_d1/128)*128"]
+shape = ["in0_d4", "in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3/128)*128"]
 range = [-1, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2/128)*128"]
+shape = ["in1_d0", "in1_d1", "in1_d2", "ceil(in1_d3/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2/128)*128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
+
+[scratch.packed]
+shape = [128]
+
 [derived]
-outds = "halves(ds(128),ds((m-1)%128+1))"
-rowsteps = "halves(ceil(in1_d2/128),ceil(in0_d1/128))"
-heads = "b"
-rows = "n"
-tiles = "ceil(m/128)"
-depth = "k"
-headstep = "k*ceil(in0_d1/128)"
-headrows = "k//128"
+full = "ds(128)"
+ktail = "ds((k-1)%128+1)"
+ntail = "ds((n-1)%128+1)"
+tiles = "ceil(n/128)-1"
+krows = "ceil(k/128)"
+batcharows = "ceil(ceil(in0_d2/2)*2*in0_d3/128)"
+batchbrows = "in1_d2*ceil(in1_d3/128)"
+totalbatch = "b-1"
+src0 = "50462976"
+src1 = "117835012"
+dst0 = "100925952"
+dst1 = "235670024"
+plane = "in0_d0*in0_d1*in0_d2*ceil(in0_d3/128)"
+
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-heads = "CR5"
-headstep = "CR6"
-rows = "CR7"
+full = "CR5"
+ktail = "CR6"
+src0 = "CR7"
 tiles = "CR8"
-rowsteps = "CR9"
-outds = "CR10"
-qf_in0 = "CR11"
-qf_in1 = "CR12"
-qf_out0 = "CR13"
-depth = "CR14"
-headrows = "CR15"
+src1 = "CR9"
+packed = "CR10"
+totalbatch = "CR12"
+qf_in0 = "CR13"
+qf_in1 = "CR14"
+qf_out0 = "CR15"
+plane = "LR14"
+batchbrows = "LR15"
+
 [cases.default]
