@@ -65,10 +65,10 @@ default = 36
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 * out0_d3 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 4)", "ceil(out0_d3 * 4 / 256) * 256"]
 
 [derived]
-one = "ds(1)"
+one = "halves(ds(1), ds(((out0_d2 % 4) * out0_d3) % 128))"
 full = "ds(128)"
 chunks = "ceil(in0_d2 / 128)"
 plane = "in0_d1 * chunks"
@@ -81,8 +81,8 @@ limit = "min(128, out0_d2) - 2"
 coefficient = "constant(15, 124, 1, 1)"
 coefficient_small = "constant(21, 124, 1, 1)"
 last_lane = "126"
-spatial_last = "out0_d2 - 1"
-tail = "ds((out0_d2 * out0_d3) % 128)"
+spatial_last = "out0_d2"
+tail = "ds((4 * out0_d3) % 128)"
 ds0 = "halves(ds(min(128, 9 * out0_d3)), ds(min(128, (out0_d2 - (ceil(out0_d2 / 9) - 1) * 9) * out0_d3)))"
 ds1 = "halves(ds(min(128, max(0, 9 * out0_d3 - 128))), ds(min(128, max(0, (out0_d2 - (ceil(out0_d2 / 9) - 1) * 9) * out0_d3 - 128))))"
 ds2 = "halves(ds(min(128, max(0, 9 * out0_d3 - 256))), ds(min(128, max(0, (out0_d2 - (ceil(out0_d2 / 9) - 1) * 9) * out0_d3 - 256))))"
