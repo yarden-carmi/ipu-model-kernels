@@ -1,44 +1,25 @@
-{# Gather each channel from its input plane into the packed output row. #}
-{% macro row(label, count, ds, n) %}
-    SET LR7 CR0 {% if n > 32 %}; SET LR10 CR1{% endif %} ;;
-    DEC LR7 1 ;;
-{% if n <= 32 %}
-{% for r in range(n) %}
-    SET LR6 LR8 ;;
-    LD.MULT R0 LR6 {{cr.in0}} ;;
-{% for c in range(in0_d0) %}
-    MULT.EE LR4 CR1 0 LR0 {{cr.one}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR7 {{cr.one}}.L ; INC LR7 1 {% if not loop.last %}; ADD LR6 LR6 {{cr.plane}} ; LD.MULT R0 LR6 {{cr.in0}}{% else %}; ADD LR8 LR8 {{cr.chunks}}{% endif %} ;;
-{% endfor %}
+{# Rows already have identical lanes; transpose the two row dimensions. #}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    DEC LR1 1 ; SET LR6 CR0 ;;
+outer:
+    SET LR5 LR0 ; SET LR4 CR1 ;;
+rows:
+    SET LR3 LR5 ;;
+    LD.MULT R0 LR3 {{cr.in0}} ;;
+{% if (in0_d2 + 127) // 128 <= 32 %}
+{% for c in range((in0_d2 + 127) // 128) %}
+    MULT.VE LR6 CR1 0 LR6 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; INC LR3 1 ;;
+    ACTIVATE.QUANTIZE identity {{cr.tail if loop.last else cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 {% if not loop.last %}; LD.MULT R0 LR3 {{cr.in0}}{% else %}; ADD LR5 LR5 {{cr.plane}} ; INC LR4 1 ; BLT.S LR4 {{cr.rows}} rows{% endif %} ;;
 {% endfor %}
 {% else %}
-{{ label }}:
-    SET LR6 LR8 ;;
-    LD.MULT R0 LR6 {{cr.in0}} ;;
-{% for c in range(in0_d0) %}
-    MULT.EE LR4 CR1 0 LR0 {{cr.one}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR7 {{cr.one}}.L ; INC LR7 1 {% if not loop.last %}; ADD LR6 LR6 {{cr.plane}} ; LD.MULT R0 LR6 {{cr.in0}}{% else %}; ADD LR8 LR8 {{cr.chunks}}{% endif %} ;;
-{% endfor %}
-    INC LR10 1 ; BLT.S LR10 {{count}} {{label}} ;;
+    SET LR7 CR1 ;;
+    INC LR7 1 ;;
+chunk_loop:
+    MULT.VE LR6 CR1 0 LR6 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; INC LR3 1 ;;
+    ACTIVATE.QUANTIZE identity {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ; LD.MULT R0 LR3 {{cr.in0}} ; INC LR7 1 ; BLT.S LR7 {{cr.chunks}} chunk_loop ;;
+    MULT.VE LR6 CR1 0 LR6 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE identity {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ; ADD LR5 LR5 {{cr.plane}} ; INC LR4 1 ; BLT.S LR4 {{cr.rows}} rows ;;
 {% endif %}
-    ACTIVATE.QUANTIZE identity {{ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ;;
-{% endmacro %}
-    SET LR1 CR0 ; SET LR4 CR0 ; SET LR3 CR0 ;;
-    SET LR9 CR0 ; DEC LR1 1 ;;
-pixel:
-    SET LR8 LR3 ; SET LR11 CR1 ;;
-{% if in0_d1 // (128 // in0_d0) > 0 %}
-rows:
-    {{ row('gather_full', cr.per_row, cr.full, 128 // in0_d0) }}
-    INC LR11 1 ; BLT.S LR11 {{cr.rows}} rows ;;
-{% endif %}
-{% if in0_d1 % (128 // in0_d0) > 0 %}
-    {{ row('gather_tail', cr.rem, cr.tail, in0_d1 % (128 // in0_d0)) }}
-{% endif %}
-{% for i in range(((in0_d1 + 63) // 64) * ((in0_d0 * 64 + 127) // 128) - ((in0_d1 * in0_d0 + 127) // 128)) %}
-    ACTIVATE.QUANTIZE identity {{cr.zero}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ;;
-{% endfor %}
-    INC.MODP2 LR4 CR1 7 ; INC LR9 1 ;;
-    BNE LR4 CR0 next_pixel ;;
-    INC LR3 1 ;;
-next_pixel:
-    BLT.S LR9 {{cr.pixels}} pixel ;;
+    ADD LR0 LR0 {{cr.chunks}} ; INC LR2 1 ;;
+    BLT.S LR2 {{cr.outer}} outer ;;
     HALT ;;
