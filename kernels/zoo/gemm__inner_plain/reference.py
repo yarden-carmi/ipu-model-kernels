@@ -62,19 +62,25 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 128, 1024], [131072, 1024, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1, 560], [560, 560, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 128, 1024])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.add.Tensor(_v(ins[1], [1, 1, 256], [256, 256, 1], 0), _v(op0, [1, 1, 256], [256, 256, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    op1 = r_(op1, "s1")  # stored
+    r0 = aten.add.Tensor(_v(op1, [1, 1, 256], [256, 256, 1], 0), module.op2_weight)
+    op2 = _pick(r0, 0)  # step 2
+    return {"out0": _out(op2, [1, 1, 256])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """The weight as rows of 128 k-lanes: row n*chunks + c holds w[n, c*128 : c*128+128], zero past k."""
-    k, n = int(params["k"]), int(params["n"])
-    source = getattr(module, "op0_weight", getattr(module, "weight", None))
-    w = source.detach().double()
-    if w.shape != (n, k):
-        w = w.reshape(k, n).T
-    chunks = -(-k // 128)
-    w = torch.nn.functional.pad(w, (0, chunks * 128 - k))
-    return {"w": w.reshape(n * chunks, 128).float().contiguous()}
+    import torch.nn.functional as F
+
+    w = module.op0_weight
+    n, k = w.shape
+    w = F.pad(w, (0, 0, 0, (-n) % 128))
+    w = w.reshape(-1, 128, k).transpose(1, 2).reshape(-1, 128).contiguous()
+    a = module.op2_weight.reshape(-1, n)
+    a = F.pad(a, (0, (-n) % 128)).reshape(-1, 128)
+    return {"w": w, "addend": a}
