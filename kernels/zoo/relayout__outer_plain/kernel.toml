@@ -47,23 +47,21 @@ min = 1
 max = 65535
 default = 16
 [derived]
-step = "ceil(in0_d1 / 128)"
-batchstep = "in0_d2 * in0_d3 * step"
-heightstep = "in0_d3 * step"
+step = "in0_d2 * ceil(in0_d1 / 128)"
+batchstep = "in0_d3 * step"
+heightstep = "ceil(in0_d1 / 128)"
 batchlimit = "in0_d0 - 1"
+channel = "in0_d1"
 height = "in0_d2 - 1"
 one = "ds(1)"
-full = "halves(ds(128), ds(0))"
-width = "in0_d3"
-groups = "ceil(in0_d1 / 64) - 1"
-groupwidth = "64"
-lanes = "127"
-tail = "halves(ds(64), ds(((in0_d1 % 64) * in0_d3) % 128))"
+full = "ds(128)"
+tail = "ds(max(1, in0_d3 % 128))"
+fullchunks = "max(0, in0_d3 // 128 - 1)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128) * 128"]
+shape = ["in0_d0", "in0_d3", "in0_d2", "ceil(in0_d1 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 64)", "ceil(out0_d3 * 64 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -73,12 +71,10 @@ step = "CR6"
 batchstep = "CR7"
 heightstep = "CR8"
 batchlimit = "CR9"
-height = "CR10"
-width = "CR11"
-groups = "CR12"
-one = "CR13"
-full = "CR14"
-groupwidth = "LR14"
-lanes = "LR15"
-tail = "CR15"
+channel = "CR10"
+height = "CR11"
+one = "CR12"
+full = "CR13"
+tail = "CR14"
+fullchunks = "CR15"
 [cases.default]
