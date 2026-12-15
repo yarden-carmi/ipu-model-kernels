@@ -10,4 +10,4 @@ kind = "merge"
 [layout.out0]
 lanes = 1
 rows = [0, 2]
-pack = "d2"
+pack = 2

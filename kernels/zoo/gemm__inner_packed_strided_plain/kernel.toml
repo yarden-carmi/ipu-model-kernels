@@ -16,7 +16,8 @@ out0_d2 = {type = "int", min = 1, default = 512}
 [derived]
 chunks = "ceil(k / 128)"
 full = "ds(128)"
-tail = "ds((out0_d1 * out0_d2 - 1) % 128 + 1)"
+tail = "ds((out0_d1 * 2 - 1) % 128 + 1)"
+single_tail = "ds((out0_d1 - 1) % 128 + 1)"
 wstep = "2 * chunks"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 * in0_d3 / 128)", 128]
@@ -25,7 +26,7 @@ shape = ["n * wstep", 128]
 [inputs.b]
 shape = ["n", 128]
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d1 * out0_d2 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d2 / 2) * ceil(out0_d1 * 2 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -40,4 +41,5 @@ wstep = "CR11"
 out0_d0 = "CR12"
 out0_d1 = "CR13"
 out0_d2 = "CR14"
+single_tail = "CR15"
 [cases.default]
