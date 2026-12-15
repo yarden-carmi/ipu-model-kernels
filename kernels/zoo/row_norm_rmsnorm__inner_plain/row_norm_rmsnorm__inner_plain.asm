@@ -189,10 +189,11 @@ SET LR6 CR0 ;;
 SET LR8 CR0 ; SET LR13 CR0 ;; INC LR13 {{ [64, rows - group * 64] | min - 2 }} ; LD.MULT R0 LR6 {{ cr.tmp }} ;;
 SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
 SET LR3 CR0 ;;
+{% if group % 2 %}ADDBI LRD2 64 ;;{% endif %}
 MULT.EE LR4 CR1 0 LR14 {{ full }} {{ cr.qf_weight }}.L ; ACC.RESHAPE LRD0 LRD2 7 ; INC LR6 {{ k }} ; LD.MULT R0 LR6 {{ cr.tmp }} ;;
 transpose_lane_{{ chunk }}_{{ group }}:
 MULT.EE LR4 CR1 0 LR14 {{ full }} {{ cr.qf_weight }}.L ; ACC.RESHAPE LRD0 LRD2 7 ; ADDBI LRD2 1 ; INC LR6 {{ k }} ; INC LR8 1 ; LD.MULT R0 LR6 {{ cr.tmp }} ; BLT.S LR8 LR13 transpose_lane_{{ chunk }}_{{ group }} ;;
-ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.transpose_ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ;;
+{% if group % 2 or loop.last %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.transpose_ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ;;{% endif %}
 {% endfor %}
 INC LR4 1 ; BLT.S LR4 LR11 transpose_channel_{{ chunk }} ;;
 {% endif %}
