@@ -2,70 +2,89 @@
 op = "binary_mul_scalar"
 formats = ["e2"]
 
-[params.broadcast]
+[params.s0_broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
+choices = ["row"]
+default = "row"
+[params.s0_inner]
 type = "int"
 min = 0
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 1
-default = 0
-[params.op]
+max = 2147483647
+default = 32
+[params.s0_op]
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.numel]
+[params.s0_numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 147456
+default = 288
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s1_inner]
+type = "int"
+min = 0
+max = 2147483647
+default = 0
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
+[params.s1_numel]
+type = "int"
+min = 1
+max = 2147483647
+default = 288
 [params.in0_d0]
 type = "int"
 min = 1
-max = 2147483647
-default = 4
+max = 1
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 256
+max = 1
+default = 1
 [params.in0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 432
+default = 576
 [params.out0_d0]
 type = "int"
 min = 1
-max = 2147483647
-default = 4
+max = 1
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 4
+max = 32
+default = 9
 [params.out0_d2]
 type = "int"
 min = 1
-max = 2147483647
-default = 256
+max = 1
+default = 1
 [params.out0_d3]
 type = "int"
-min = 1
-max = 2147483647
-default = 36
+min = 32
+max = 32
+default = 32
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
+[inputs.in1]
+shape = [1, 128]
+[inputs.in2]
+shape = ["out0_d1", 128]
+[inputs.in3]
+shape = ["out0_d1", 128]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 9)", "ceil(out0_d3 * 9 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 * 2 / 128) * 128"]
 
 [derived]
 one = "ds(1)"
@@ -77,7 +96,8 @@ output_last = "out0_d0 * out0_d1 * ceil(out0_d2 / 9) * ceil(out0_d3 * 9 / 128) -
 width = "out0_d3"
 heads = "out0_d1 - 1"
 batches = "out0_d0 - 1"
-limit = "min(128, out0_d2) - 2"
+limit = "out0_d3 - 2"
+tail = "ds(2 * out0_d3)"
 coefficient = "constant(15, 124, 1, 1)"
 coefficient_small = "constant(21, 124, 1, 1)"
 ds0 = "halves(ds(min(128, 9 * out0_d3)), ds(min(128, (out0_d2 - (ceil(out0_d2 / 9) - 1) * 9) * out0_d3)))"
@@ -92,13 +112,13 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 one = "CR6"
 full = "CR7"
-ds0 = "CR8"
-plane = "CR9"
-ds1 = "CR10"
-ds2 = "CR11"
-coefficient_small = "CR12"
-batches = "CR13"
-ds3 = "CR14"
-coefficient = "CR15"
+in1 = "CR8"
+in2 = "CR9"
+in3 = "CR10"
+qf_in1 = "CR11"
+qf_in2 = "CR12"
+qf_in3 = "CR13"
+tail = "CR14"
+limit = "CR15"
 
 [cases.default]
