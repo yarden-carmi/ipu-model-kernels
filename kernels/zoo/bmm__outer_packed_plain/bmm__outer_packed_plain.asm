@@ -1,5 +1,29 @@
 {# Packed A is addressed in place, and each B row is multiplied by its scalar. #}
-{% if m == 1 and k % 4 == 0 and n <= 128 %}
+{% if m == 1 and in0_d0 == 1 and in0_d1 <= 128 %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 {{ cr.groups }} ; SET LR13 CR0 ;;
+simple_group:
+    SET LR4 {{ cr.ntiles }} ; SET LR5 LR1 ;;
+simple_tile:
+    SET LR6 CR0 ; SET LR7 LR5 ; SET LR8 {{ cr.k }} ;;
+    LD.MULT R0 LR6 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR7 {{ cr.in1 }} LR13 ;;
+    MULT.RC.VE LR13 LR0 0 LR13 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; DEC LR8 1 ;;
+    BEQ LR8 CR0 simple_store ;;
+simple_k:
+    LD.MULT R0 LR6 {{ cr.in0 }} ; ADD LR6 LR6 {{ lr.astep }} ; ADD LR7 LR7 {{ cr.ntiles }} ;;
+    LD.MULT.CYCLIC LR7 {{ cr.in1 }} LR13 ;;
+    MULT.RC.VE LR13 LR0 0 LR13 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR8 1 ; BNE LR8 CR1 simple_k ;;
+simple_store:
+    BEQ LR4 CR1 simple_last ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; B simple_stored ;;
+simple_last:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.width }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+simple_stored:
+    INC LR2 1 ; INC LR5 1 ; DEC LR4 1 ; BNE LR4 CR1 simple_tile ;;
+    INC LR0 1 ; ADD LR1 LR1 {{ cr.bbatch }} ; DEC LR3 1 ; BNE LR3 CR1 simple_group ;;
+    HALT ;;
+{% elif m == 1 and k % 4 == 0 and n <= 128 %}
 {% macro mac(lane, first) %}
     MULT.RC.VE LR13 {{ lane }} 0 LR13 {{ cr.width }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ; LD.MULT.CYCLIC LR8 {{ cr.in1 }} LR13 ;;
     INC LR8 1 ;;
