@@ -32,13 +32,11 @@ full_row:
 item_done:
     INC LR8 1 ; INC LR6 1 ;;
     BLT.S LR8 LR15 next_item ;;
-{% if (16 - out0_d1 % 16) % 16 %}
+{% if (1024 - out0_d1 % 1024) % 1024 %}
     SET LR3 CR0 ;;
     MULT.VE LR0 CR0 0 LR3 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;;
 zero_padding:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ;;
-    INC LR4 1 ; INC LR3 1 ;;
-    BLT.S LR3 {{ cr.out_skip }} zero_padding ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; SET LR2 LR4 ; INC LR4 1 ; INC LR3 1 ; BLT.S LR3 {{ cr.out_skip }} zero_padding ;;
 {% endif %}
     ADD LR10 LR10 LR13 ; SET LR6 CR0 ;;
     SET LR8 CR0 ; BEQ LR0 CR0 check_end ;;
