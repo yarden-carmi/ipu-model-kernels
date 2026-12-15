@@ -312,7 +312,7 @@ row:
     MULT.RC.VV LR6 R0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.scratch_qf }}.H {{ cr.staged }} LR7 ; INC LR7 1 ;;
     LD.MULT R0 LR7 {{ cr.staged }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.SUB ;;
-    MULT.VE LR0 {{ 'CR0' if n < 128 else cr.tiny }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.zero_ds }}.H {{ cr.staged }} LR8 ; INC LR8 1{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6{% endif %}{{ step }} ;;
+    MULT.VE LR0 {{ 'CR0' if n < 128 or in0_d2 > 1 else cr.tiny }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.zero_ds }}.H {{ cr.staged }} LR8 ; INC LR8 1{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6{% endif %}{{ step }} ;;
 {% endcall %}
     SET LR2 LR4 ; SET LR3 CR0 ; SET LR1 CR0 ;;
     INC LR1 128 ;;
@@ -328,7 +328,11 @@ row:
     MULT.VE LR1 CR1 0 LR0 {{ full }} {{ cr.zero_ds }}.H ; ACC.ADD ; LD.MULT R0 LR10 {{ cr.tmp }} ;;
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 ; INC LR3 1 ; INC LR8 1 ;;
 {% endmacro %}
-{% if chunks > 1 %}
+{% if chunks > 1 and chunks <= 8 %}
+{% for i in range(chunks - 1) %}
+{{ output_chunk(full) }}
+{% endfor %}
+{% elif chunks > 1 %}
     DEC LR12 1 ;;
 row_output:
 {{ output_chunk(full) }}
