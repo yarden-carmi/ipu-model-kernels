@@ -314,6 +314,30 @@ row:
     MULT.VE LR0 {{ 'CR0' if n < 128 else cr.tiny }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.zero_ds }}.H {{ cr.staged }} LR8 ; INC LR8 1{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6{% endif %}{{ step }} ;;
 {% endcall %}
     {% if chunks > 1 %}SET LR2 LR4 ; {% endif %}BLT.S LR7 LR15 row ;;
+    SET LR7 CR0 ; SET LR6 CR0 ; SET LR10 CR0 ;;
+    DEC LR7 1 ; SET LR1 CR0 ;;
+    INC LR10 7 ; INC LR1 128 ;;
+{{ num('LR14', out0_d1) }}
+output_channel:
+    SET LR2 LR6 ;;
+{{ num('LR13', out0_d0) }}
+output_batch:
+{{ num('LR12', out0_d2 * chunks) }}
+{{ num('LR8', rows * chunks) }}
+    ADD LR8 LR8 LR2 ;;
+output_row:
+    LD.MULT R0 LR2 {{ cr.staged }} ;;
+    LD.MULT R1 LR8 {{ cr.staged }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.ADD.FIRST ;;
+    MULT.VE LR1 CR1 0 LR0 {{ full }} {{ cr.zero_ds }}.H ; ACC.ADD ; LD.MULT R0 LR10 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act }} {{ full }} {{ qo }} {{ cr.out0 }} LR7 ; INC LR7 1 ; INC LR2 1 ; INC LR8 1 ;;
+    DEC LR12 1 ; BNE LR12 CR1 output_row ;;
+{{ num('LR9', (out0_d1 - 1) * out0_d2 * chunks) }}
+    ADD LR2 LR2 LR9 ; DEC LR13 1 ; BNE LR13 CR1 output_batch ;;
+{{ num('LR9', out0_d2 * chunks) }}
+    ADD LR6 LR6 LR9 ; DEC LR14 1 ; BNE LR14 CR1 output_channel ;;
+    HALT ;;
+{% if false %}
     SET LR2 CR0 ; SET LR7 CR0 ;;
     DEC LR7 1 ;;
     SET LR1 CR0 ;;
@@ -351,6 +375,7 @@ direct_next:
 packed_zero_direct:
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.zero_ds }}.L {{ qo }} {{ cr.out0 }} LR7 ; INC LR7 1 ; DEC LR9 1 ; BNE LR9 CR1 packed_zero_direct ;;
     HALT ;;
+{% endif %}
 {% endif %}
 {% endif %}
     SET LR2 CR0 ; SET LR7 CR0 ;;
