@@ -94,6 +94,13 @@ advance_x{{x}}:
 {% macro activate(tag, active) %}
     SET LR10 CR0 ; SET LR11 CR0 ; SET LR12 CR0 ; LD.MULT R0 LR0 {{cr.weights}} ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.MAX ; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}} ;;
+{% if act_out0 in ['sigmoid', 'tanh'] %}
+    ACTIVATE.QUANTIZE identity {{active}} {{iq}} {{cr.samples}} LR0 ; SET LR11 CR0 ;;
+    LD.MULT.CYCLIC LR10 {{cr.samples}} LR0 ; INC LR11 4 ;;
+    LD.MULT R0 LR11 {{cr.weights}} ;;
+    MULT.RC.VE LR0 LR0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ; SET LR11 CR0 ; LD.MULT R0 LR11 {{cr.weights}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.MAX ; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}} ;;
+{% endif %}
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; INC LR11 1 ; LD.MULT R0 LR11 {{cr.weights}}
         ; ACTIVATE.QUANTIZE generic {{active}} {{oq}} {{cr.samples}} LR0 ; INC LR12 {{samples-2}} ;;
 sample_{{tag}}:

@@ -8,6 +8,14 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
+    n = 1
+    for d in shape:
+        n *= int(d)
+    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
+    if top >= t.numel() and n == t.numel():
+        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
+        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
+        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -30,6 +38,11 @@ def _p(t, shape):
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
 
 
+def _fl(t):
+    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
+    return t if t.is_floating_point() else t.float()
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,17 +62,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 240)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 60, 80], [1228800, 4800, 80, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.sigmoid.default(_v(op0, [1, 1, 60, 80], [4800, 4800, 80, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 240, 14, 14])}
+    return {"out0": _out(op1, [1, 1, 60, 80])}
 # ---- end of the frozen reference ----
 
 
@@ -381,6 +388,8 @@ def fold(module, **params):
         start = 0 if depthwise else c // (cout // groups) * ni
         taps = residual[block, 1:, lane].reshape(kh, kw, channels)
         taps[:, :, start:start + ni] = w[c].permute(1, 2, 0).numpy()
+    if params['act_out0'] in ('sigmoid', 'tanh'):
+        residual = -residual
     parts = []
     for _ in range(4):
         peak = np.frexp(np.max(np.abs(residual), axis=-1, keepdims=True))[1] - 1
@@ -395,7 +404,7 @@ def fold(module, **params):
     short_sweep = depthwise and blocks == 1 and params['stride'] == 1 and params['out0_d3'] >= 14
     samples = 16
     factor = 0.5
-    clamp = -7.875 * factor if params['act_out0'] == 'silu' else -3.75
+    clamp = -7.75 if params['act_out0'] == 'sigmoid' else -7.875 * factor if params['act_out0'] == 'silu' else -3.75
     correction = 1/256 if factor == 4 else 0
     header = [clamp, -(samples-1)*factor/(32*samples) - correction, factor/(16*samples), 1/samples, -1]
     rows = np.concatenate((np.broadcast_to(np.array(header)[:, None], (5, 128)),
