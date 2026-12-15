@@ -1,0 +1,93 @@
+[kernel]
+op = "disjoint_word_sum"
+formats = ["e3"]
+
+[params.numel]
+type = "int"
+min = 1
+default = 50176
+[params.in0_d0]
+type = "int"
+min = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+default = 224
+[params.in0_d2]
+type = "int"
+min = 1
+default = 224
+[params.in1_d0]
+type = "int"
+min = 1
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+default = 65
+[params.in1_d2]
+type = "int"
+min = 1
+default = 28
+[params.in1_d3]
+type = "int"
+min = 1
+default = 28
+[params.out0_d0]
+type = "int"
+min = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+default = 224
+[params.out0_d2]
+type = "int"
+min = 1
+default = 224
+
+[derived]
+in0_rows = "in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)"
+in1_rows = "in1_d0 * in1_d2 * in1_d3 * ((in1_d1 + 127) // 128)"
+out_rows = "out0_d0 * out0_d2 * ((out0_d1 + 127) // 128)"
+full = "ds(128)"
+tail = "ds(((out0_d1 - 1) % 128) + 1)"
+groups_first = "min(16, (out0_d1 + 7) // 8)"
+groups_last = "max(0, (out0_d1 + 7) // 8 - 16)"
+stride = "in1_d3"
+chunk_step = "16 * in1_d3"
+width = "out0_d2"
+eight = "8"
+gain = "constant(0, 254, 1, 1)"
+sixth = "constant(22, 124, 1, 1)"
+one_lane = "ds(1)"
+
+[inputs.in0]
+shape = ["in0_rows", 128]
+[inputs.in1]
+shape = ["in1_rows", 128]
+[inputs.a]
+shape = ["out_rows + 1", 128]
+[outputs.out0]
+shape = ["out_rows", 128]
+[scratch.work]
+shape = [4, 128]
+[abi]
+in0 = "CR2"
+in1 = "CR3"
+a = "CR4"
+out0 = "CR5"
+full = "CR6"
+qf_in0 = "CR7"
+qf_in1 = "CR8"
+qf_out0 = "CR9"
+out_rows = "CR10"
+groups_first = "LR15"
+sixth = "CR12"
+work = "CR13"
+gain = "CR14"
+one_lane = "CR15"
+tail = "CR11"
+
+[cases.default]
