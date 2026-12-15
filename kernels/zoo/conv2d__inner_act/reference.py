@@ -83,39 +83,16 @@ def fold(module, **params):
     cout, ni, kh, kw = weight.shape
     groups = params['groups']
     cin = params['cin']
-    if cin == cout == groups:
-        cin = 1
-        taps = weight.permute(0, 2, 1, 3).double()
-    else:
-        taps = weight.new_zeros((cout, kh, cin, kw), dtype=torch.double)
-        outputs = cout // groups
-        for group in range(groups):
-            channels = slice(group * outputs, (group + 1) * outputs)
-            taps[channels, :, group * ni:(group + 1) * ni, :] = weight[channels].permute(0, 2, 1, 3)
-    kc = 127 // kw
-    kgroups = (cin + kc - 1) // kc
-    taps = torch.nn.functional.pad(taps, (0, 0, 0, kgroups * kc - cin))
-    taps = taps.reshape(cout, kh * kgroups, kc * kw)
-    rows = torch.nn.functional.pad(taps, (0, 128 - kc * kw))
-    rows[:cout, 0, 127] = bias
+    taps = weight.new_zeros((kw, kh, cin, cout), dtype=torch.double)
+    outputs = cout // groups
+    for group in range(groups):
+        channels = slice(group * outputs, (group + 1) * outputs)
+        taps[:, :, group * ni:(group + 1) * ni, channels] = weight[channels].permute(3, 2, 1, 0)
+    rows = torch.cat((bias.double().reshape(1, cout), taps.reshape(-1, cout)))
+    rows = torch.nn.functional.pad(rows, (0, (-cout) % 128))
+    rows = rows.reshape(rows.shape[0], -1, 128).transpose(0, 1)
     _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 5)
-    high = (rows / step).round().clamp(-31, 31) * step
-    weights = torch.stack((high, rows - high), dim=2).reshape(cout, -1, 128)
-    ow, iw = params['out0_d3'], params['in0_d3']
-    stride, pad = params['stride'], params['padding']
-    sw = 1 + (ow - 1) * stride
-    sp = (sw + 127) // 128
-    masks = torch.zeros((sp + 1, 128), dtype=torch.uint8)
-    for b in range(sp):
-        for lane in range(128):
-            pos = b * 128 + lane
-            if 0 <= pos < sw:
-                for x in range(kw):
-                    if 0 <= pos + x - pad < iw:
-                        masks[b, 16 * x + lane // 8] |= 1 << (lane % 8)
-                masks[b, 112 + lane // 8] |= 1 << (lane % 8)
-    masks[sp, :16] = 255
-    exponent, mantissa = ((masks >> 5) & 3).double(), (masks & 31).double()
-    decoded = torch.where(exponent < 3, (1 + mantissa / 32) * torch.exp2(-exponent), mantissa / 128)
-    return {'weights': weights, 'masks': torch.where(masks >= 128, -decoded, decoded)}
+    step = torch.exp2(exp.double() - 4)
+    high = (rows / step).round().clamp(-15, 15) * step
+    weights = torch.stack((high, rows - high), dim=2).reshape(rows.shape[0], -1, 128)
+    return {'weights': weights}

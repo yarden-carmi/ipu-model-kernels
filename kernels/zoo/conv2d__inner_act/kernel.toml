@@ -94,36 +94,27 @@ default = 14
 
 [derived]
 ip = "ceil(in0_d3 / 128)"
-op = "ceil(8 * cout / 128)"
-sp = "ceil((1 + (out0_d3 - 1) * stride) / 128)"
-pc = "out0_d1"
-kc = "127 // kw"
-depthwise = "max(0, 1 - max(cin - groups, groups - cin, cout - groups, groups - cout))"
-active_cin = "cin - depthwise * (cin - 1)"
-kgroups = "ceil(active_cin / kc)"
-ciend = "2 * kh * kgroups"
-channel_step = "ciend * (1 - depthwise) + depthwise * ip * in0_d2 * cin"
-wr = "pc * ciend"
-kyend = "halves(2 * kgroups, ds(min(128, 8 * cout)))"
-full = "halves(ds(128), ds(0))"
-height = "halves(in0_d2, ds(1))"
-yend = "halves(out0_d2 * stride - padding, cout)"
+op = "ceil(cout / 128)"
+ciend = "2 + 2 * kw * kh * cin"
+full = "halves(ds(128), ds((2 * out0_d3 - 1) % 128 + 1))"
+bounds = "halves(in0_d3, in0_d2)"
+ends = "halves(out0_d3 * stride - padding, out0_d2 * stride)"
 pitch = "halves(ip, ip * in0_d2)"
-mask_rows = "sp + 1"
+tapstep = "halves(2 * cin, 2 * cin * kh)"
+last_ic = "halves(cin - 1, ds(1))"
+last_weight = "halves(op, ds((out0_d3 - 1) % 128 + 1))"
+gather_limits = "halves(cout, qf(0, 4, 8))"
 
 [inputs.in0]
 shape = ["cin", "in0_d2", "ip", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["pc", "ciend", 128]
-range = [-1, 1]
-[inputs.masks]
-shape = ["mask_rows", 128]
+shape = ["op", "ciend", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d3", "ceil(out0_d2 / 8)", "op", 128]
+shape = ["cout", "ceil(out0_d2 / 2)", "ceil(2 * out0_d3 / 128)", 128]
 [scratch.tmp]
-shape = ["out0_d2 * cout * sp", 128]
+shape = ["out0_d2", "out0_d3", "op", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
@@ -131,14 +122,14 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
-masks = "CR8"
-height = "CR9"
+bounds = "CR9"
 pitch = "CR10"
-wr = "CR11"
-channel_step = "CR12"
-yend = "CR13"
-kyend = "CR14"
+last_ic = "CR11"
+last_weight = "CR12"
+ends = "CR13"
+tapstep = "CR14"
 tmp = "CR15"
+gather_limits = "CR8"
 
 [cases.default]
 cin = 4
