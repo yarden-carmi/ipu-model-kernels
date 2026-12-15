@@ -16,26 +16,26 @@ stride = {type="int", min=1, max=2, default=1}
 in0_d0 = {type="int", choices=[1], default=1}
 in0_d1 = {type="int", min=1, max=640, default=120}
 in0_d2 = {type="int", min=1, max=4096, default=14}
+in0_d3 = {type="int", min=1, max=4096, default=14}
 out0_d0 = {type="int", choices=[1], default=1}
 out0_d1 = {type="int", min=1, max=640, default=120}
 out0_d2 = {type="int", min=1, max=4100, default=14}
+out0_d3 = {type="int", min=1, max=4100, default=14}
 [derived]
-in0_d3 = "in0_d2"
-out0_d3 = "out0_d2"
 ib = "ceil(in0_d1 / 128)"
 ob = "ceil(out0_d1 / 128)"
-pitch = "halves(in0_d3 * ib, ob * (out0_d3 - 1))"
+pitch = "halves(in0_d3 * ib, ds(1 + (2 * out0_d3 - 1) % 128))"
 channels = "1 + (cin - 1) * min(1, max(cin - groups, cout - groups))"
 record = "4 + 4 * kh * kw * channels"
-input_dims = "halves(1, in0_d3)"
-output_dims = "halves((65536 + stride - padding) % 65536, (65536 + out0_d3 * stride - padding) % 65536)"
-tapstep = "halves(4 * channels, ob * out0_d3 - ob)"
+input_dims = "halves(in0_d2, in0_d3)"
+output_dims = "halves((65536 + out0_d2 * stride - padding) % 65536, (65536 + out0_d3 * stride - padding) % 65536)"
+tapstep = "halves(4 * channels, ds(1 + (out0_d3 - 1) % 128))"
 one_ds = "halves(ds(1), ds(0))"
 data_sizes = "halves(ds(128), ds(1 + (cout - 1) % 128))"
 tensor_qf = "halves(qf_in0, qf_out0)"
 window_end = "in0_d3 - kw + 1"
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / 128)", 128]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
 range = [-2, 2]
 [inputs.weights]
 shape = ["6 + ob * record", 128]
@@ -44,11 +44,11 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["ceil(out0_d0 * out0_d1 * out0_d2 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 2)", "ceil(2 * out0_d3 / 128)", 128]
 [scratch.samples]
 shape = [64, 128]
 [scratch.tmpout]
-shape = ["out0_d3", "ob", "8 - 2 * (1 - min(1, max(cin - groups, cout - groups)))", 128]
+shape = ["out0_d2 * out0_d3", "ob", "8 - 4 * (1 - min(1, max(cin - groups, cout - groups)))", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"

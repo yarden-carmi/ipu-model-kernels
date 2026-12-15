@@ -1,7 +1,3 @@
-{% set in0_d3 = in0_d2 %}
-{% set out0_d3 = out0_d2 %}
-{% set in0_d2 = 1 %}
-{% set out0_d2 = 1 %}
 {% set ib = (cin + 127) // 128 %}
 {% set ob = (cout + 127) // 128 %}
 {% set dw = cin == groups == cout %}
@@ -17,7 +13,7 @@
 {% set samples = 16 %}
 {# The pixel-major scratch mixes channels with different magnitudes. Carry
    residuals so that large values in one channel do not erase another. #}
-{% set stage_digits = 2 if short_sweep else 6 if dw else 8 %}
+{% set stage_digits = 2 if short_sweep else 4 if dw else 8 %}
 {% macro products(tag, n) %}
     LD.MULT R0 LR15 {{cr.in0}} ; SET LR7 CR0 ; SET LR10 CR0 ;;
     DEC LR7 1 ; INC LR10 {{n - 1}} ; LD.MULT.CYCLIC LR9 {{cr.weights}} LR0 ; INC LR15 1 ;;
@@ -144,7 +140,7 @@ gather_{{tag}}:
 {% set pixels = height * out0_d3 %}
 {% set full = pixels // 128 %}
 {% set tail = pixels % 128 %}
-{% set zeros = (9 * out0_d3 + 127) // 128 - (pixels + 127) // 128 %}
+{% set zeros = (2 * out0_d3 + 127) // 128 - (pixels + 127) // 128 %}
 {% if full %}
     {{number('LR14', full)}}
 full_{{tag}}:
@@ -153,7 +149,7 @@ full_{{tag}}:
     BNE LR14 CR0 full_{{tag}} ;;
 {% endif %}
 {% if tail %}
-    {{gather(tag ~ '_tail', tail, (cr.pitch if height == 9 else cr.tapstep) ~ '.H')}}
+    {{gather(tag ~ '_tail', tail, (cr.pitch if height == 2 else cr.tapstep) ~ '.H')}}
 {% endif %}
 {% if zeros %}
     {{number('LR14', zeros)}}
@@ -164,9 +160,7 @@ zero_{{tag}}:
 {% endmacro %}
 
 {% macro stage(active) %}
-    {{activate('direct_' ~ ('full' if active == ds else 'tail'), active)}}
-    ACTIVATE.QUANTIZE identity {{active}} {{oq}} {{cr.out0}} LR1 ;;
-{% if false %}
+{% if true %}
 {% if short_sweep %}
     // Recover the spill residual directly, without loading a vector of -1s.
     ACTIVATE.QUANTIZE identity {{active}} {{tq}} {{cr.tmpout}} LR1 ;;
@@ -295,22 +289,21 @@ tail:
     INC LR5 {{stride}} ; ADD LR4 LR4 {{cr.pitch}}.L ;;
 {% if stride == 2 %}ADD LR4 LR4 {{cr.pitch}}.L ;;{% endif %}
     BLT.S LR5 {{cr.output_dims}}.L row ;;
-    HALT ;;
-{% if false %}
+{% if true %}
     # Gather preactivations into channel-local spatial rows before the LUT.
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
     SET LR8 CR0 ; DEC LR4 1 ;;
 channel_transpose:
     SET LR6 LR3 ;;
-{% if out0_d2 >= 9 %}
-    {{number('LR13', out0_d2 // 9)}}
+{% if out0_d2 >= 2 %}
+    {{number('LR13', out0_d2 // 2)}}
 group:
-    {{packed_group('group', 9)}}
+    {{packed_group('group', 2)}}
     DEC LR13 1 ;;
     BNE LR13 CR0 group ;;
 {% endif %}
-{% if out0_d2 % 9 %}
-    {{packed_group('last', out0_d2 % 9)}}
+{% if out0_d2 % 2 %}
+    {{packed_group('last', out0_d2 % 2)}}
 {% endif %}
     INC LR2 1 ; INC LR8 1 ;;
     SET LR7 CR0 ;;
