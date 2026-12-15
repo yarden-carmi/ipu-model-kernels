@@ -1,0 +1,84 @@
+[kernel]
+op = "ordered_ge_zero__xnor_disjoint_select"
+formats = ["e3"]
+[params.s0_numel]
+type = "int"
+min = 1
+default = 614400
+[params.s1_numel]
+type = "int"
+min = 1
+default = 614400
+[params.in0_d0]
+type = "int"
+min = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+default = 128
+[params.in0_d2]
+type = "int"
+min = 1
+default = 60
+[params.in0_d3]
+type = "int"
+min = 1
+default = 80
+[params.out0_d0]
+type = "int"
+min = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+default = 128
+[params.out0_d2]
+type = "int"
+min = 1
+default = 62
+[params.out0_d3]
+type = "int"
+min = 1
+default = 82
+[derived]
+in_rows = "in0_d0 * in0_d3 * ((in0_d2 + 3) // 4) * ((in0_d1 * 4 + 127) // 128)"
+out_rows = "out0_d0 * out0_d2 * out0_d3 * ((out0_d1 + 127) // 128)"
+const_rows = "in0_d0 * in0_d2 * in0_d3 * ((in0_d1 + 127) // 128)"
+full = "ds(min(128, in0_d1))"
+gain = "constant(0, 254, 1, 1)"
+height = "in0_d2 - 1"
+width = "in0_d3 - 1"
+border = "out0_d3 - 1"
+stride = "((in0_d2 + 3) // 4) * ((in0_d1 * 4 + 127) // 128)"
+channels = "in0_d1"
+lanes = "min(128, 4 * in0_d1)"
+[inputs.in0]
+shape = ["in_rows", 128]
+range = [-1.0, 1.0]
+[inputs.a]
+shape = ["const_rows + 2", 128]
+[inputs.step]
+shape = ["const_rows", 128]
+[scratch.gate]
+shape = [2, 128]
+[outputs.out0]
+shape = ["out_rows", 128]
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+a = "CR4"
+step = "CR5"
+gate = "CR6"
+gain = "CR7"
+full = "CR8"
+qf_in0 = "CR9"
+qf_out0 = "CR10"
+height = "CR11"
+width = "CR12"
+border = "CR13"
+stride = "CR14"
+channels = "LR12"
+lanes = "LR13"
+const_rows = "LR15"
+[cases.default]
