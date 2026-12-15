@@ -78,12 +78,6 @@ def reference(module, *ins, _round=None, **params):
 
 def fold(module, **params):
     import torch.nn.functional as F
-    a = module.op2_const0.permute(0, 1, 3, 2).reshape(-1, params['s0_n'], params['s0_m'])
-    b = module.op3_const0.permute(0, 1, 3, 2).reshape(params['s0_n'], params['s0_m'])
-    masks = torch.zeros((params['s0_n'], 128), dtype=torch.uint8)
-    for n in range(params['s0_n']):
-        masks[n, n // 8] = 1 << (n % 8)
-    masks[:, 112:128] = 255
-    exponent, mantissa = ((masks >> 5) & 3).double(), (masks & 31).double()
-    decoded = torch.where(exponent < 3, (1 + mantissa / 32) * torch.exp2(-exponent), mantissa / 128)
-    return {'c2': F.pad(a + b, (0, 128 - params['s0_m'])), 'masks': torch.where(masks >= 128, -decoded, decoded)}
+    a = module.op2_const0
+    b = module.op3_const0
+    return {'c2': F.pad(a + b, (0, 128 - params['s0_n']))}
