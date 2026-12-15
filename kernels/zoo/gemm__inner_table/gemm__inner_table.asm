@@ -1,7 +1,6 @@
 {% set iq = cr.qf_in0 ~ '.L' %}
 {% set oq = cr.qf_out0 ~ '.L' %}
 {% set full = cr.tail ~ '.L' %}
-{% set stride = in0_d0 * ((k + 127) // 128) %}
 {% macro number(reg, value) %}
     SET {{reg}} CR0 ;;
     {% for bit in range(value.bit_length() - 1, -1, -1) %}
@@ -9,27 +8,19 @@
     {% if (value // 2**bit) % 2 %}INC {{reg}} 1 ;;{% endif %}
     {% endfor %}
 {% endmacro %}
-{% macro tap(src, first=false, extra='', step='') %}
-    MULT.RC.VE LR0 {{src}} 0 LR0 {{full}} {{iq}} ; ACC.ADD{{'.FIRST' if first else ''}} ; LD.MULT.CYCLIC LR11 {{cr.w}} LR0 ; INC LR11 1 {{step}} ;;
-    MULT.RC.VE LR0 {{src}} 0 LR0 {{full}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR11 {{cr.w}} LR0 ; INC LR11 1 {{extra}} ;;
-{% endmacro %}
 {% macro chunks(count, width, label) %}
     {{number('LR8', count)}}
     {{number('LR7', width - 1)}}
-    ADD LR7 LR7 LR3 ;;
 {{label}}_chunk:
-    LD.MULT R0 LR9 {{cr.in0}} ; SET LR6 LR3 ; INC LR9 1 ;;
-    {% if width <= 32 %}
-    DEC LR6 1 ;;
-    {% for lane in range(width) %}
-    {{tap('LR6', false, '', '; INC LR6 1')}}
-    {% endfor %}
-    {% else %}
+    LD.MULT R0 LR9 {{cr.in0}} ; SET LR6 CR0 ; INC LR9 1 ;;
     {% if width > 1 %}DEC LR6 1 ;;{% endif %}
 {{label}}_lane:
     {{tap('LR6', false, ('; BLT.S LR6 LR7 ' ~ label ~ '_lane') if width > 1 else '', ('; INC LR6 1') if width > 1 else '')}}
-    {% endif %}
     {% if count > 1 %}DEC LR8 1 ;; BNE LR8 CR0 {{label}}_chunk ;;{% endif %}
+{% endmacro %}
+{% macro tap(src, first=false, extra='', step='') %}
+    MULT.RC.VE LR0 {{src}} 0 LR0 {{full}} {{iq}} ; ACC.ADD{{'.FIRST' if first else ''}} ; LD.MULT.CYCLIC LR11 {{cr.w}} LR0 ; INC LR11 1 {{step}} ;;
+    MULT.RC.VE LR0 {{src}} 0 LR0 {{full}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR11 {{cr.w}} LR0 ; INC LR11 1 {{extra}} ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR13 CR0 ; SET LR5 CR0 ;;
     DEC LR13 1 ;;
@@ -37,17 +28,15 @@
     LD.LUT {{i}} {{cr.lut}} LR5 {% if i %}; INC LR5 1{% endif %} ;;
     {% endfor %}
     SET LR10 CR0 ;;
-    {{number('LR5', in0_d0)}}
+    {{number('LR5', in0_d1)}}
 batch:
-    SET LR3 CR0 ;;
+    {{number('LR4', in0_d0)}}
     SET LR14 LR10 ;;
-    {{number('LR15', in0_d1)}}
 row:
     SET LR11 CR0 ; SET LR12 {{cr.tiles}} ;;
 tile:
     LD.MULT.CYCLIC LR11 {{cr.w}} LR0 ;;
-    SET LR9 LR14 ;;
-    DEC LR9 1 ;;
+    SET LR9 LR14 ;; DEC LR9 1 ;;
     {{tap('CR1', true)}}
     {% if k // 128 %}{{chunks(k // 128, 128, 'full')}}{% endif %}
     {% if k % 128 %}{{chunks(1, k % 128, 'tail')}}{% endif %}
@@ -72,12 +61,10 @@ last:
     ACTIVATE.QUANTIZE {{activation}} {{cr.tail}}.H {{oq}} {{cr.out0}} LR13 ; INC LR13 1 ;;
 row_done:
     {% endif %}
-    {{number('LR7', stride)}}
-    ADD LR14 LR14 LR7 ; DEC LR15 1 ;;
-    BNE LR15 CR0 row ;;
-    {% if in0_d0 > 1 %}
+    {{number('LR7', in0_d1 * ((k + 127) // 128))}}
+    ADD LR14 LR14 LR7 ; DEC LR4 1 ;;
+    BNE LR4 CR0 row ;;
     {{number('LR7', (k + 127) // 128)}}
     ADD LR10 LR10 LR7 ; DEC LR5 1 ;;
     BNE LR5 CR0 batch ;;
-    {% endif %}
     NOP ;; NOP ;; NOP ;; HALT ;;
