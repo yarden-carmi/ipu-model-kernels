@@ -42,7 +42,7 @@ tile:
     {% if k % 128 %}{{chunks(1, k % 128, 'tail')}}{% endif %}
     SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR1 {{cr.neg}} ;;
     MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.MAX {% if act_out0 not in ['gelu', 'gelu_tanh'] %}; INC LR1 1 ; LD.MULT R0 LR1 {{cr.neg}}{% endif %} ;;
-    {% if act_out0 not in ['gelu', 'gelu_tanh'] %}
+    {% if false %}
     MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.ADD ; INC LR1 1 ; LD.MULT R0 LR1 {{cr.neg}} ; ACTIVATE.QUANTIZE generic {{full}} {{cr.fine}}.L {{cr.tmp}} LR2 ;;
     {% for i in range(31) %}
     MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.ADD ; INC LR2 1 ; ACTIVATE.QUANTIZE generic {{full}} {{cr.fine}}.L {{cr.tmp}} LR2 ;;
@@ -53,7 +53,7 @@ tile:
     MULT.RC.VE LR0 LR0 0 LR0 {{full}} {{cr.fine}}.L ; ACC.ADD{{'.FIRST' if loop.first else ''}} {% if not loop.last %}; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{cr.tmp}} LR0{% endif %} ;;
     {% endfor %}
     {% endif %}
-    {% set activation = 'generic' if act_out0 in ['gelu', 'gelu_tanh'] else 'identity' %}
+    {% set activation = 'generic' %}
     {% if n % 128 %}BEQ LR12 CR1 last ;;{% endif %}
     ACTIVATE.QUANTIZE {{activation}} {{full}} {{oq}} {{cr.out0}} LR13 ; INC LR13 1 ; DEC LR12 1 ; BNE LR12 CR1 tile ;;
     {% if n % 128 %}B row_done ;;
