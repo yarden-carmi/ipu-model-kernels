@@ -28,5 +28,5 @@ fastcolumn:
     MULT.RC.VV LR10 R0 0 LR10 {{ cr.ktail }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.ktail }}.L ; INC LR6 1 ; INC LR5 1 ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
     INC LR3 1 ; INC LR4 1 ; BLT.S LR4 {{ cr.tiles }} tile ;;
-    INC LR0 1 ; ADD LR1 LR1 LR15 ; INC LR2 1 ; BLT.S LR2 {{ cr.totalbatch }} batch ;;
+    INC LR0 2 ; ADD LR1 LR1 LR15 ; INC LR2 1 ; BLT.S LR2 {{ cr.totalbatch }} batch ;;
     HALT ;;
