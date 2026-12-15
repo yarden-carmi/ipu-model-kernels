@@ -42,17 +42,17 @@ type = "int"
 min = 1
 default = 82
 [derived]
-in_rows = "in0_d0 * in0_d3 * ((in0_d2 + 3) // 4) * ((in0_d1 * 4 + 127) // 128)"
+in_rows = "in0_d0 * in0_d2 * ((in0_d3 + 1) // 2) * ((in0_d1 * 2 + 127) // 128)"
 out_rows = "out0_d0 * out0_d2 * out0_d3 * ((out0_d1 + 127) // 128)"
 const_rows = "in0_d0 * in0_d2 * in0_d3 * ((in0_d1 + 127) // 128)"
 full = "ds(min(128, in0_d1))"
 gain = "constant(0, 254, 1, 1)"
-height = "in0_d2 - 1"
-width = "in0_d3 - 1"
-border = "out0_d3 - 1"
-stride = "((in0_d2 + 3) // 4) * ((in0_d1 * 4 + 127) // 128)"
+height = "in0_d3 - 1"
+width = "in0_d2 - 1"
+border = "out0_d2 - 1"
+stride = "((in0_d3 + 1) // 2) * ((in0_d1 * 2 + 127) // 128)"
 channels = "in0_d1"
-lanes = "min(128, 4 * in0_d1)"
+lanes = "min(128, 2 * in0_d1)"
 [inputs.in0]
 shape = ["in_rows", 128]
 range = [-1.0, 1.0]
