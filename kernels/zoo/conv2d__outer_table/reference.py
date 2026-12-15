@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 240)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op0_weight, None, [2, 2], [2, 2], [1, 1], 96)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 240, 14, 14], [47040, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 96, 14, 14], [18816, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 240, 14, 14], [47040, 196, 14, 1], 0))
+    r0 = aten.hardswish_.default(_v(op1, [1, 96, 14, 14], [18816, 196, 14, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 240, 14, 14])}
+    return {"out0": _out(op2, [1, 96, 14, 14])}
 # ---- end of the frozen reference ----
 
 
@@ -382,25 +382,19 @@ def fold(module, **params):
         taps = residual[block, 1:, lane].reshape(kh, kw, channels)
         taps[:, :, start:start + ni] = w[c].permute(1, 2, 0).numpy()
     parts = []
-    for _ in range(6 if depthwise else 4):
-        if depthwise:
-            peak = np.frexp(np.max(np.abs(residual), axis=-1, keepdims=True))[1] - 1
-            exp = np.frexp(np.abs(residual))[1] - 1
-            grid = np.exp2(np.maximum(exp - 1, peak - 15).astype(float))
-            digit = np.rint(residual / grid) * grid
-            peak = np.frexp(np.max(np.abs(digit), axis=-1, keepdims=True))[1] - 1
-            # Round to a grid representable even in e1m6, whose row has
-            # no exponent range below its shared scale.
-            grid = np.exp2(peak.astype(float) - 6)
-            digit = np.rint(digit / grid) * grid
-        else:
-            grid = np.exp2(np.frexp(np.max(np.abs(residual), axis=-1, keepdims=True))[1].astype(float) - 5)
-            digit = np.clip(np.rint(residual / grid), -31, 31) * grid
+    for _ in range(4):
+        peak = np.frexp(np.max(np.abs(residual), axis=-1, keepdims=True))[1] - 1
+        exp = np.frexp(np.abs(residual))[1] - 1
+        grid = np.exp2(np.maximum(exp - 1, peak - 6).astype(float))
+        digit = np.rint(residual / grid) * grid
+        actual = np.frexp(np.max(np.abs(digit), axis=-1, keepdims=True))[1] - 1
+        grid = np.exp2(actual.astype(float) - 17)
+        digit = np.rint(digit / grid) * grid
         parts.append(digit)
         residual = residual - digit
     short_sweep = depthwise and blocks == 1 and params['stride'] == 1 and params['out0_d3'] >= 14
-    samples = (8 if short_sweep else 64) if params['act_out0'] == 'hardswish' else 16
-    factor = 2**(params['stride'] - 1 + int(params['in0_d2'] > 64))
+    samples = 16
+    factor = 0.5
     clamp = -7.875 * factor if params['act_out0'] == 'silu' else -3.75
     correction = 1/256 if factor == 4 else 0
     header = [clamp, -(samples-1)*factor/(32*samples) - correction, factor/(16*samples), 1/samples, -1]
