@@ -59,10 +59,8 @@ def fold(module, **params):
     scale = module.weight.float() * torch.rsqrt(module.running_var.float() + 1e-5)
     bias = module.bias.float() - module.running_mean.float() * scale
     def pack(value):
-        return value[:params['in0_d2']].reshape(-1, 1).expand(-1, 128).contiguous()
+        value = value[:params['in0_d2']]
+        return value.reshape(-1, 1).expand(-1, 128).contiguous()
 
-    # Keep the leading power of two exact and encode the remainder separately.
-    high = torch.sign(scale) * torch.exp2(torch.floor(torch.log2(scale.abs())))
-    both = pack(high).clone()
-    both[:, 16:] = pack(scale - high)[:, 16:]
-    return {'c0': both, 'c1': pack(bias), 'c2': pack(scale - high)}
+    values = torch.stack((scale, bias), dim=1).repeat(1, 64).contiguous()
+    return {'c0': torch.cat((values, torch.zeros_like(values[:1])), dim=0)}
