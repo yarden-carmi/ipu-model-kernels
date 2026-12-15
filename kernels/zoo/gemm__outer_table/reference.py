@@ -49,28 +49,35 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 8, 1, 1], [8, 1, 1, 1], 0), module.weight, module.bias)
+    import types
+    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
+    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
+                                      for k, v in vars(module).items()})
+    r0 = aten.conv2d.default(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.hardsigmoid.default(_v(op0, [1, 16, 1, 1], [16, 1, 1, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 96, 28, 28], [75264, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    op1 = r_(op1, "s0")  # stored
-    r0 = aten.mul.Tensor(_v(ins[1], [1, 16, 56, 56], [50176, 3136, 56, 1], 0), _v(op1, [1, 16, 1, 1], [16, 1, 1, 1], 0))
-    op2 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op2, [1, 16, 56, 56])}
+    r0 = aten.hardswish_.default(_v(op1, [1, 96, 28, 28], [75264, 784, 28, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 96, 28, 28])}
 # ---- end of the frozen reference ----
 
+
 def fold(module, **params):
-    n, k = params['s0_n'], params['s0_k']
-    w = module.weight.double().reshape(n, k)
-    b = module.bias.double().reshape(n) if params['s0_bias'] else w.new_zeros(n)
-    w = torch.nn.functional.pad(w, (0, (-k) % 128)).reshape(n, -1, 128)
-    rows = torch.cat((b[:, None, None].expand(-1, 1, 128), w), dim=1)
+    n, k = params["n"], params["k"]
+    if hasattr(module, "op0_weight"):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        w = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        b = (module.op1_bias.double() - module.op1_running_mean.double() * scale).reshape(n, 1)
+    else:
+        w = module.weight.double().reshape(n, k)
+        b = module.bias.double().reshape(n, 1) if params["bias"] else w.new_zeros(n, 1)
+    rows = torch.nn.functional.pad(torch.cat((b, w), dim=1), (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
     _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.ldexp(torch.ones_like(rows[..., :1]), exp - 5)
+    step = torch.ldexp(torch.ones_like(rows[..., :1]), exp - 6)
     hi = (rows / step).round() * step
-    rem = rows - hi
-    _, exp2 = torch.frexp(rem.abs().amax(dim=-1, keepdim=True))
-    step2 = torch.ldexp(torch.ones_like(rem[..., :1]), exp2 - 5)
-    mid = (rem / step2).round() * step2
-    return {'w': torch.stack((hi, mid, rem - mid), dim=2).reshape(-1, 128),
-            'neg': torch.tensor([-3., -1.])[:, None].expand(-1, 128)}
+    digits = torch.stack((hi, rows - hi), dim=2).reshape(-1, 128)
+    lower = -3 if params['act_out0'] in ('hardswish', 'hardsigmoid') else -15.75
+    return {"w": torch.nn.functional.pad(digits, (0, 0, 0, 1)),
+            "neg": torch.tensor([lower, -31 / 512, 1 / 256, 1 / 32, -1])[:, None].expand(-1, 128)}
