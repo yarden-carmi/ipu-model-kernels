@@ -1,10 +1,10 @@
 [kernel]
-op = "ordered_eq_vector_dec12"
+op = "ordered_eq_f32_primitive"
 formats = ["e3"]
-[params.elements]
+[params.numel]
 type = "int"
 min = 1
-default = 50176
+default = 4800
 [params.in0_d0]
 type = "int"
 min = 1
@@ -12,11 +12,16 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-default = 224
+default = 1
 [params.in0_d2]
 type = "int"
 min = 1
-default = 224
+default = 60
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 80
 [params.in1_d0]
 type = "int"
 min = 1
@@ -24,11 +29,16 @@ default = 1
 [params.in1_d1]
 type = "int"
 min = 1
-default = 224
+default = 1
 [params.in1_d2]
 type = "int"
 min = 1
-default = 224
+default = 60
+[params.in1_d3]
+type = "int"
+min = 1
+max = 128
+default = 80
 [params.out0_d0]
 type = "int"
 min = 1
@@ -36,18 +46,23 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-default = 224
+default = 1
 [params.out0_d2]
 type = "int"
 min = 1
-default = 224
+default = 60
+[params.out0_d3]
+type = "int"
+min = 1
+max = 128
+default = 80
 [derived]
-rows = "in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)"
+rows = "in0_d0 * in0_d1 * in0_d2"
 full = "ds(128)"
 gain = "constant(0, 191, 1, 1)"
-tail = "ds((in0_d2 - 1) % 128 + 1)"
-chunks = "(in0_d2 + 127) // 128"
-outer = "in0_d0 * in0_d1"
+tail = "ds(in0_d3)"
+chunks = "1"
+outer = "in0_d0 * in0_d1 * in0_d2"
 [inputs.in0]
 shape = ["rows", 128]
 [inputs.in1]
@@ -58,6 +73,21 @@ shape = [1, 128]
 shape = [2, 128]
 [outputs.out0]
 shape = ["rows", 128]
+[cases.default]
+numel = 4800
+in0_d0 = 1
+in0_d1 = 1
+in0_d2 = 60
+in0_d3 = 80
+in1_d0 = 1
+in1_d1 = 1
+in1_d2 = 60
+in1_d3 = 80
+out0_d0 = 1
+out0_d1 = 1
+out0_d2 = 60
+out0_d3 = 80
+
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -73,4 +103,3 @@ one = "CR12"
 tail = "CR13"
 chunks = "CR14"
 outer = "CR15"
-[cases.default]
