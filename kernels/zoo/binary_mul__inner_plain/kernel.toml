@@ -4,7 +4,7 @@ formats = ["e1", "e2"]
 
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
+choices = ["scalar", "none"]
 default = "scalar"
 [params.const]
 type = "int"
@@ -72,12 +72,18 @@ range = [-2.0, 2.0]
 [outputs.out0]
 shape = ["out_rows", 128]
 
+[inputs.weights]
+shape = ["rows", 128]
+range = [-2.0, 2.0]
+
 [derived]
 groups = "in0_d0 * in0_d1 * in0_d2"
 cpg = "ceil(in0_d3 / 128)"
 rows = "groups * cpg"
-out_rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(out0_d3 * 2 / 128)"
+out_rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
+tail = "ds(((in0_d3 - 1) % 128) + 1)"
 body_limit = "max(rows - 2, 0)"
+scalar_limit = "max(rows - 3, 0)"
 lastchunk_active = "((in0_d2 * 4 - 1) % 128) + 1"
 tail_total = "(((in0_d3 - 1) % 4) + 1) * in0_d2"
 tail_lastchunk_active = "((tail_total - 1) % 128) + 1"
@@ -106,12 +112,15 @@ ds_lastchunk = "CR7"
 ds_tail = "CR8"
 ds_zero = "CR9"
 coeffc = "CR10"
-planes = "CR11"
-last_group = "CR12"
+planes = "LR6"
+last_group = "LR7"
 ds_full = "CR13"
-indices_lo = "CR14"
+indices_lo = "LR8"
 indices_hi = "LR11"
 chunk_count = "LR10"
 chunk_penultimate = "LR9"
+weights = "CR14"
+tail = "CR12"
+scalar_limit = "CR11"
 
 [cases.default]
