@@ -1,4 +1,4 @@
-{% set pack = [in0_d2, [1, 128 // in0_d3]|max]|min %}
+{% set pack = 1 %}
 {% macro gather(name, limit, ds, count) %}
     SET LR7 CR0 ;;
     DEC LR7 1 ;;
@@ -26,30 +26,24 @@
 {% endif %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR1 1 ; SET LR10 CR0 ; SET LR11 CR0 ;;
+    DEC LR1 1 ; SET LR11 CR0 ;;
     INC LR11 125 ;;
-batch:
-    SET LR3 LR2 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
 channel:
-    SUB LR6 LR3 {{cr.chunks}} ;;
-{% if in0_d2 // pack > 0 %}
+    SET LR2 LR3 ; SET LR10 CR0 ;;
+batch:
+    SUB LR6 LR2 {{cr.chunks}} ;;
     SET LR8 CR0 ;;
 groups:
     {{group('full', pack * in0_d3, lr.rows_limit, lr.partial_limit, cr.partial_ds)}}
+{% if ((in0_d3 + 127) // 128) % 2 %}
+    ACTIVATE.QUANTIZE identity {{cr.empty}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ;;
+{% endif %}
     INC LR8 1 ; BLT.S LR8 {{cr.group_limit}} groups ;;
-{% endif %}
-{% if in0_d2 % pack > 0 %}
-    {{group('tail', (in0_d2 % pack) * in0_d3, lr.tail_rows_limit, lr.tail_partial_limit, cr.tail_partial_ds)}}
-{% if (pack * in0_d3 + 127) // 128 > ((in0_d2 % pack) * in0_d3 + 127) // 128 %}
-    SET LR9 CR0 ;;
-pad_rows:
-    ACTIVATE.QUANTIZE identity CR0.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ; INC LR9 1 ; BLT.S LR9 {{cr.pad_limit}} pad_rows ;;
-{% endif %}
-{% endif %}
+    ADD LR2 LR2 {{cr.batch_step}} ; INC LR10 1 ; BLT.S LR10 {{cr.batch_limit}} batch ;;
     INC.MODP2 LR4 CR1 7 ; INC LR5 1 ;;
     BNE LR4 CR0 no_chunk ;;
     INC LR3 1 ;;
 no_chunk:
     BLT.S LR5 {{cr.channel_limit}} channel ;;
-    ADD LR2 LR2 {{cr.batch_step}} ; INC LR10 1 ; BLT.S LR10 {{cr.batch_limit}} batch ;;
     HALT ;;

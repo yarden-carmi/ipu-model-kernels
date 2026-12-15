@@ -48,7 +48,7 @@ max = 65535
 default = 64
 [derived]
 chunks = "ceil(in0_d1 / 128)"
-pack = "min(in0_d2, max(1, 128 // in0_d3))"
+pack = "1"
 batch_step = "in0_d2 * in0_d3 * chunks"
 batch_limit = "in0_d0 - 1"
 channel_limit = "in0_d1"
@@ -61,12 +61,13 @@ partial_ds = "ds(max(1, (pack * in0_d3) % 128))"
 tail_partial_ds = "ds(max(1, ((in0_d2 % pack) * in0_d3) % 128))"
 pad_limit = "ceil(pack * in0_d3 / 128) - ceil((in0_d2 % pack) * in0_d3 / 128) - 1"
 one = "ds(1)"
+empty = "ds(0)"
 full = "ds(128)"
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / pack)", "ceil(out0_d3 * pack / 128) * 128"]
+shape = ["out0_d1", "out0_d0", "out0_d2", "ceil(out0_d3 / 256) * 256"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -79,7 +80,7 @@ batch_limit = "CR9"
 channel_limit = "CR10"
 group_limit = "CR11"
 full = "CR12"
-pad_limit = "CR13"
+empty = "CR13"
 rows_limit = "LR12"
 tail_rows_limit = "LR13"
 partial_ds = "CR14"
