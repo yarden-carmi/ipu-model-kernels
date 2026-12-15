@@ -3,8 +3,8 @@ chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 
 [layout.in0]
-lanes = 2
-rows = [0, 1]
+lanes = 3
+rows = [0, 1, 2]
 [view.in0]
 kind = "merge"
 
@@ -12,7 +12,7 @@ kind = "merge"
 lanes = 2
 rows = [0, 1]
 [view.in1]
-kind = "other"
+kind = "whole"
 
 [layout.out0]
 lanes = 2
