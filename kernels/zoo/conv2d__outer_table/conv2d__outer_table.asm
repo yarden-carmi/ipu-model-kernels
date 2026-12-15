@@ -204,7 +204,7 @@ pack_{{tag}}_{{row}}_{{j}}:
 {% endif %}
 {% endfor %}
 {% if act_out0 == 'sigmoid' and not dw %}
-    SET LR11 {{cr.window_end}}.L ;;
+    SET LR11 {{cr.window_end}} ;;
     LD.MULT R0 LR11 {{cr.weights}} ;;
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD ;;
 {% endif %}
@@ -290,7 +290,7 @@ block:
     {{'ADD LR12 LR8 LR3' if dw and not clip_y else 'SET LR12 LR8'}} ; SET LR13 {{'LR2' if clip_y else 'LR5'}} {% if clip_y %}; ADD LR9 LR9 LR10{% endif %} ;;
 {% if center %}
     BLT.S LR6 CR0 ky ;;
-    BGE.S LR6 {{cr.window_end}}.L ky ;;
+    BGE.S LR6 {{cr.window_end}} ky ;;
 center_y:
     SET LR15 LR12 ; LD.MULT R0 LR9 {{cr.weights}} ;;
     {{horizontal_window()}}
@@ -306,7 +306,7 @@ ky:
 {% endif %}
 {% if full_window %}
     BLT.S LR6 CR0 edge_x ;;
-    BGE.S LR6 {{cr.window_end}}.L edge_x ; LD.MULT R0 LR9 {{cr.weights}} ;;
+    BGE.S LR6 {{cr.window_end}} edge_x ; LD.MULT R0 LR9 {{cr.weights}} ;;
     {{horizontal_window()}}
 edge_x:
 {% endif %}
