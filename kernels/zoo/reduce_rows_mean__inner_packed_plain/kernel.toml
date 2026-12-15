@@ -80,13 +80,13 @@ last_loop = "max(0, last_chunks - 3)"
 tail4 = "ds((pack * in0_d3 - 1) % 128 + 1)"
 lastds = "ds(((((in0_d2 - 1) % pack + 1) * in0_d3) - 1) % 128 + 1)"
 skip = "chunks4 - last_chunks + 1"
-rowsm1 = "2 * (rows - 1)"
+rowsm1 = "rows - 1"
 rowsm2 = "max(0, rows - 2)"
 lastv = "ds(in0_d1 - 128 * (ceil(in0_d1 / 128) - 1))"
 [inputs.in0]
 shape = ["in0_d0 * in0_d1", "ceil(in0_d2 / pack)", "ceil(pack * in0_d3 / 128) * 128"]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 9)", "ceil((out0_d3 * 9 + 247) / 128) * 128"]
+shape = ["out0_d0 * out0_d1 * out0_d3", "ceil(out0_d2 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
