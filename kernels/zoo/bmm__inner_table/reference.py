@@ -62,16 +62,20 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.matmul.default(_v(ins[0], [1, 128, 2, 1024], [262144, 2048, 1024, 1], 0), module.dynamic_alpha_fn)
+    r0 = aten.matmul.default(_v(ins[0], [1, 512, 2, 1024], [1048576, 2048, 1024, 1], 0), module.dynamic_alpha_fn)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.tanh.default(_v(op0, [1, 128, 2, 3], [768, 6, 3, 1], 0))
+    r0 = aten.tanh.default(_v(op0, [1, 512, 2, 3], [3072, 6, 3, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 128, 2, 3])}
+    return {"out0": _out(op1, [1, 512, 2, 3])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     w = module.dynamic_alpha_fn.transpose(0, 1)
     w = torch.nn.functional.pad(w, (0, (-w.shape[-1]) % 128)).reshape(-1, 128)
-    offsets = [(i - 3.5) / 256 for i in range(8)]
-    return {"w": torch.cat((2*w, -2*w)), "guard": torch.tensor([0.5, -0.5, *offsets, 1/8])[:, None].expand(-1, 128)}
+    offsets = [(i - 15.5) / 1024 for i in range(32)]
+    _, exp = torch.frexp(w.abs().amax(dim=-1, keepdim=True))
+    step = torch.ldexp(torch.ones_like(exp, dtype=w.dtype), exp - 3)
+    hi = (w / step).round() * step
+    rem = w - hi
+    return {"w": torch.cat((2*hi, -2*hi, 2*rem, -2*rem)), "guard": torch.tensor([0.5, -0.5, *offsets, 1/32])[:, None].expand(-1, 128)}

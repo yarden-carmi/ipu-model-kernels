@@ -13,10 +13,14 @@ column:
     SET LR9 LR2 ; SET LR11 LR7 ; SET LR8 CR0 ;;
     LD.MULT R0 LR9 {{ cr.in0 }} ;;
     LD.MULT.CYCLIC LR11 {{ cr.w }} LR8 ;;
-    MULT.RC.VV LR8 R0 0 LR8 {{ cr.width }}.{{ 'H' if in0_d3 <= 128 else 'L' }} {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.width }}.{{ 'H' if in0_d3 <= 128 else 'L' }} ; INC LR9 1 ; INC LR11 1 {% if in0_d3 > 128 %}; LD.MULT R0 LR9 {{ cr.in0 }}{% endif %} ;;
+    MULT.RC.VV LR8 R0 0 LR8 {{ cr.width }}.{{ 'H' if in0_d3 <= 128 else 'L' }} {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR5 {{ cr.width }}.{{ 'H' if in0_d3 <= 128 else 'L' }} ; ADD LR10 LR11 {{ cr.groups }}.H ; INC LR11 1 ;;
+    LD.MULT.CYCLIC LR10 {{ cr.w }} LR8 ;;
+    MULT.RC.VV LR8 R0 0 LR8 {{ cr.width }}.{{ 'H' if in0_d3 <= 128 else 'L' }} {{ cr.qf_in0 }}.L ; AGG.SUM LR5 {{ cr.width }}.{{ 'H' if in0_d3 <= 128 else 'L' }} ; INC LR9 1 {% if in0_d3 > 128 %}; LD.MULT R0 LR9 {{ cr.in0 }}{% endif %} ;;
     {% for i in range(1, (in0_d3 + 127) // 128) %}
     LD.MULT.CYCLIC LR11 {{ cr.w }} LR8 ;;
-    MULT.RC.VV LR8 R0 0 LR8 {{ cr.width }}.{{ 'H' if loop.last else 'L' }} {{ cr.qf_in0 }}.L ; AGG.SUM LR5 {{ cr.width }}.{{ 'H' if loop.last else 'L' }} ; INC LR9 1 ; INC LR11 1 {% if not loop.last %}; LD.MULT R0 LR9 {{ cr.in0 }}{% endif %} ;;
+    MULT.RC.VV LR8 R0 0 LR8 {{ cr.width }}.{{ 'H' if loop.last else 'L' }} {{ cr.qf_in0 }}.L ; AGG.SUM LR5 {{ cr.width }}.{{ 'H' if loop.last else 'L' }} ; ADD LR10 LR11 {{ cr.groups }}.H ; INC LR11 1 ;;
+    LD.MULT.CYCLIC LR10 {{ cr.w }} LR8 ;;
+    MULT.RC.VV LR8 R0 0 LR8 {{ cr.width }}.{{ 'H' if loop.last else 'L' }} {{ cr.qf_in0 }}.L ; AGG.SUM LR5 {{ cr.width }}.{{ 'H' if loop.last else 'L' }} ; INC LR9 1 {% if not loop.last %}; LD.MULT R0 LR9 {{ cr.in0 }}{% endif %} ;;
     {% endfor %}
     ADD LR7 LR7 {{ cr.rows }}.H ; INC LR4 1 ; INC LR5 1 ; BLT.S LR4 {{ cr.cols }} column ;;
     ADD LR2 LR2 {{ cr.rows }}.H ; INC LR6 1 ; BLT.S LR6 {{ cr.rows }}.L row ;;
@@ -24,7 +28,7 @@ column:
     SET LR15 LR7 ; INC LR12 1 ; BLT.S LR12 CR1 pass ;;
     SET LR8 CR0 ; SET LR9 CR1 ; SET LR12 CR1 ;;
     INC LR12 1 ; SET LR13 CR1 ;;
-    INC LR13 8 ;;
+    INC LR13 32 ;;
 sample:
     LD.MULT R0 LR8 {{ cr.tmp }} ;;
     LD.MULT.CYCLIC LR8 {{ cr.guard }} LR8 ;;
@@ -38,12 +42,11 @@ sample:
     SET LR12 CR1 ;;
     INC LR12 1 ; SET LR10 LR13 ;;
     INC LR10 1 ;;
-    LD.MULT R0 LR12 {{ cr.tmp }} ;;
-    LD.MULT.CYCLIC LR10 {{ cr.guard }} LR8 ;;
-    MULT.RC.VV LR8 R0 0 LR8 {{ cr.width }}.L {{ cr.qf_guard }}.L ; ACC.ADD.FIRST ; INC LR12 1 ;;
+    LD.MULT R0 LR10 {{ cr.guard }} ;;
+    LD.MULT.CYCLIC LR12 {{ cr.tmp }} LR8 ;;
+    MULT.RC.VV LR8 R0 0 LR8 {{ cr.width }}.L {{ cr.qf_guard }}.L ; ACC.ADD.FIRST ; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{ cr.tmp }} LR8 ;;
 sum_samples:
-    LD.MULT R0 LR12 {{ cr.tmp }} ;;
-    MULT.RC.VV LR8 R0 0 LR8 {{ cr.width }}.L {{ cr.qf_guard }}.L ; ACC.ADD ; INC LR12 1 ; BLT.S LR12 LR13 sum_samples ;;
+    MULT.RC.VV LR8 R0 0 LR8 {{ cr.width }}.L {{ cr.qf_guard }}.L ; ACC.ADD ; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{ cr.tmp }} LR8 ; BLT.S LR12 LR13 sum_samples ;;
     ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
     INC LR1 1 ; INC LR3 1 ; BLT.S LR3 {{ cr.groups }}.L batch ;;
     HALT ;;
