@@ -4,7 +4,7 @@ formats = ["e3"]
 
 [params.broadcast]
 type = "str"
-choices = ["row"]
+choices = ["row", "scalar"]
 default = "row"
 [params.const]
 type = "int"
@@ -17,7 +17,7 @@ choices = ["add"]
 default = "add"
 [params.inner]
 type = "int"
-min = 1
+min = 0
 max = 2147483647
 default = 4096
 [params.numel]
@@ -67,39 +67,30 @@ max = 65536
 default = 64
 
 [derived]
-packv = "min(64, 128 // in0_d0)"
-chunks = "ceil(in0_d3 / packv)"
-rows = "in0_d1 * in0_d2 * chunks"
-blocks = "in0_d1 * in0_d2"
+chunks = "ceil(in0_d1 * 4 / 128)"
+rows = "in0_d0 * in0_d3 * ceil(in0_d2 / 4) * chunks"
 last_row = "rows - 1"
-last_full = "chunks - 1"
-full_limit = "chunks - 2"
-last_block = "blocks - 1"
-tail_full = "ds(min(packv * in0_d0, 128))"
-tail_last = "ds(min((in0_d3 - (chunks - 1) * packv) * in0_d0, 128))"
+loop_limit = "rows - 2"
+tail = "ds(min(128, in0_d1 * 4))"
 
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2, 2]
 [inputs.operand]
-shape = ["rows", 128]
+shape = ["1 + (rows - 1) * min(1, inner)", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d1 * out0_d2 * ceil(out0_d3 / min(64, 128 // out0_d0))", 128]
+shape = ["out0_d0 * out0_d3 * ceil(out0_d2 / 4) * ceil(out0_d1 * 4 / 128)", 128]
 
 [abi]
 in0 = "CR2"
-operand = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_operand = "CR6"
 qf_out0 = "CR7"
-rows = "CR14"
 last_row = "CR8"
-last_full = "CR9"
-full_limit = "CR10"
-last_block = "CR11"
-tail_full = "CR12"
-tail_last = "CR13"
+loop_limit = "CR9"
+operand = "CR11"
+qf_operand = "CR12"
+tail = "CR13"
 
 [cases.default]
