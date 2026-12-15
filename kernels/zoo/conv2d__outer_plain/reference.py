@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 384, 19, 25], [182400, 475, 25, 1], 0), module.weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 192, 37, 49], [348096, 1813, 49, 1], 0), module.weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 64, 19, 25])}
+    return {"out0": _out(op0, [1, 64, 37, 49])}
 # ---- end of the frozen reference ----
 
 
@@ -117,7 +117,7 @@ def fold(module, **params):
         high = (raw / step).round().clamp(-31, 31) * step
     precise = torch.stack((high, raw - high), dim=-2).reshape(-1, 128)
 
-    if cin == 64 and cout <= 128 and kh == kw == 3 and params['stride'] == params['padding'] == 1:
+    if False:
         taps = weight.new_zeros((3, 3, cout, 64))
         ni, no = cin // groups, cout // groups
         for g in range(groups):

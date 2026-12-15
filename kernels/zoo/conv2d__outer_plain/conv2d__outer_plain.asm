@@ -340,6 +340,7 @@ outer_setup:
   INC LR0 {{ stride }} ;;
  BLT.S LR0 {{ cr.yend }} oy ;;
  {% endif %}
+  {% if false %}
   {# Repack pixel-major channel vectors into columns of six height vectors. #}
   SET LR0 CR0 ; SET LR1 CR0 ; SET LR9 CR0 ;;
   SET LR12 CR0 ; SET LR14 CR0 ; SET LR8 CR0 ;;
@@ -353,11 +354,6 @@ repack_group:
   DEC LR7 1 ;;
 repack_channel:
   ADD LR4 LR9 LR6 ; SET LR3 CR0 ; SET LR8 CR0 ;;
-repack_y:
-  LD.MULT R0 LR4 {{ cr.row_delta }} ;;
-  MULT.EE LR5 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.tail }}.H ; INC LR7 1 ; INC LR3 1 ;;
-  {{ step('LR4', out0_d3 * ((cout + 127) // 128)) }}
-  BLT.S LR3 LR14 repack_y ;;
   INC LR5 1 ; INC LR10 1 ; INC LR11 1 ;;
   INC LR8 128 ;;
   BLT.S LR5 LR8 repack_no_wrap ;;
@@ -375,10 +371,11 @@ repack_store:
   {% endif %}
   {{ step('LR9', (cout + 127) // 128) }}
   INC LR0 1 ; SET LR8 CR0 ;;
-  INC LR8 {{ out0_d3 }} ;;
+  {{ step('LR8', out0_d3) }}
   BLT.S LR0 LR8 repack_x ;;
+  {% endif %}
   {# Legacy transpose paths are not used by the packed-height output. #}
-  {% if false %}
+  {% if true %}
   {% if false %}
   SET LR0 CR0 ; SET LR1 CR0 ; SET LR9 CR0 ;;
   SET LR8 CR0 ; SET LR15 CR0 ; SET LR7 CR0 ;;
@@ -391,9 +388,6 @@ transpose_group:
   DEC LR6 1 ;;
 transpose_channel:
   SET LR4 LR9 ; SET LR3 CR0 ;;
-transpose_x:
-  LD.MULT R0 LR4 {{ cr.row_delta }} ;;
-  MULT.EE LR5 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.tail }}.H ; INC LR6 1 ; INC LR3 1 ; INC LR4 1 ; BLT.S LR3 {{ cr.xend }} transpose_x ;;
   INC LR5 1 ; INC LR10 1 ; BLT.S LR10 LR7 transpose_channel ;;
   ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR2 4 ;;
   INC LR1 1 ; BLT.S LR2 LR11 transpose_group ;;
@@ -402,10 +396,43 @@ transpose_x:
   {% else %}
   SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
  SET LR3 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
- INC LR6 {{ out0_d2 }} ; INC LR7 {{ out0_d3 }} ;;
+ {% if cout == 32 %}SET LR8 CR0 ;; INC LR8 4 ;;{% endif %}
+ {% if cout == 32 %}
+ SET LR10 CR0 ; SET LR11 CR0 ;;
+ {% for bit in range(30, -1, -1) %}
+ ADD LR10 LR10 LR10 ; ADD LR11 LR11 LR11 ;;
+ {% if (0x03020100 // (2 ** bit)) % 2 %}INC LR10 1 ;;{% endif %}
+ {% if (0x07060504 // (2 ** bit)) % 2 %}INC LR11 1 ;;{% endif %}
+ {% endfor %}
+ {% endif %}
+ {{ step('LR6', out0_d2) }} {{ step('LR7', out0_d3) }}
 pack_x_out:
  SET LR4 LR0 ; SET LR5 CR0 ;;
+ {% if cout == 32 %}SET LR12 LR10 ; SET LR13 LR11 ;;{% endif %}
 pack_y_out:
+ {% if cout == 32 %}
+  LD.MULT.CYCLIC LR4 {{ cr.row_delta }} LR3 ;;
+  {% for k in range(4) %}
+  MULT.RC.VE LR3 CR1 0 LR3 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.RESHAPE LRD10 LRD12 0 {% if k %}; ADDBI LRD10 8 ; ADDBI LRD12 8{% endif %} ;;
+  {% endfor %}
+  SET LR10 CR0 ; SET LR11 CR0 ;;
+  {% for bit in range(30, -1, -1) %}
+  ADD LR10 LR10 LR10 ; ADD LR11 LR11 LR11 ;;
+  {% if (0x03020100 // (2 ** bit)) % 2 %}INC LR10 1 ;;{% endif %}
+  {% if (0x07060504 // (2 ** bit)) % 2 %}INC LR11 1 ;;{% endif %}
+  {% endfor %}
+  ADDBI LRD12 8 ; INC LR5 1 ;;
+  {{ step('LR4', out0_d3) }}
+  INC LR2 1 ;;
+  BGE.S LR2 LR8 pack_store_32 ;;
+  BLT.S LR5 LR6 pack_y_out ;;
+  ACTIVATE.QUANTIZE identity {{ cr.tail }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;; INC LR1 1 ; B pack_next_32 ;;
+ pack_store_32:
+  ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; SET LR2 CR0 ; SET LR12 LR10 ;; INC LR1 1 ;;
+  SET LR13 LR11 ; BLT.S LR5 LR6 pack_y_out ;;
+ pack_next_32:
+  SET LR2 CR0 ; INC LR0 1 ;; BLT.S LR0 LR7 pack_x_out ;;
+ {% else %}
  LD.MULT.CYCLIC LR4 {{ cr.row_delta }} LR3 ;;
  MULT.RC.VE LR3 CR1 0 LR3 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.STRIDE 64 off on LR3 ; INC LR5 1 ;;
  {{ step('LR4', out0_d3) }}
@@ -426,6 +453,7 @@ pack_last_out:
 pack_next_x:{% endif %}
  INC LR0 1 ;;
   BLT.S LR0 LR7 pack_x_out ;;
+ {% endif %}
   {% endif %}
   {% endif %}
  HALT ;;
