@@ -902,8 +902,45 @@ row_loop:
    strided_tail:
    {{gathered(tail)}}
    {% else %}
+   {# Decode patches [2,2,H/2,W/2] to the channel-lane spatial row. #}
+   SET LR6 LR2 ; SET LR3 CR0 ;;
+   {{number('LR7',(in0_d2//2)*(in0_d3//2)*2)}}
+   patch_a:
+   BLT.S LR6 LR7 patch_b_setup ;;
+   SUB LR6 LR6 LR7 ; INC LR3 {{in0_d3}} ; B patch_a ;;
+   patch_b_setup:
+   {{number('LR7',(in0_d2//2)*(in0_d3//2))}}
+   BLT.S LR6 LR7 patch_c_setup ;;
+   SUB LR6 LR6 LR7 ; INC LR3 1 ;;
+   patch_c_setup:
+   {{number('LR7',in0_d3//2)}}
+   {% if in0_d2//2 <= 32 %}
+   {% for i in range(in0_d2//2-1) %}
+   BLT.S LR6 LR7 patch_d ;;
+   SUB LR6 LR6 LR7 ; INC LR3 {{2*in0_d3}} ;;
+   {% endfor %}
+   {% else %}
+   patch_c:
+   BLT.S LR6 LR7 patch_d ;;
+   SUB LR6 LR6 LR7 ; INC LR3 {{2*in0_d3}} ; B patch_c ;;
    {% endif %}
-   {% if true %}
+   patch_d:
+   ADD LR3 LR3 LR6 ; SET LR5 CR0 ;;
+   ADD LR3 LR3 LR6 ;;
+   {% for bit in range(k.bit_length()-1,-1,-1) %}
+   {% if not loop.first %}ADD LR5 LR5 LR5 ;;{% endif %}
+   {% if k // 2**bit % 2 %}ADD LR5 LR5 LR3 ;;{% endif %}
+   {% endfor %}
+   SET LR0 CR0 ;;
+   {{number('LR8',input_stage)}} {{number('LR15',input_stage+k)}}
+   {% for i in range(k) %}
+   LD.MULT R0 LR5 {{cr.in0}} ;;
+   MULT.VE LR0 CR1 0 LR0 {{tail if loop.last else full}} {{source_q}} ; ACC.ADD.FIRST ;;
+   {{gathered(tail if loop.last else full)}}
+   {% if not loop.last %}INC LR5 1 ; INC LR15 1 ;;{% endif %}
+   {% endfor %}
+   {% endif %}
+   {% if false %}
     {# Decode the transposed view's flat offset into the stored tensor,
        then address its token-lane layout. #}
     {% if false %}
@@ -1173,7 +1210,7 @@ affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
            {% if k > unroll %}BLT.S LR2 {{ cr.rows }} row_loop ;;{% endif %}
-  {% if rows > 0 %}
+  {% if false %}
   {# Transpose normalized residual planes into the consumer's 64-token tiles. #}
   {{number('LR11',stage)}} ADD LR12 LR11 {{cr.M}} ;;
   ADD LR15 LR12 {{cr.M}} ;; ADD LR4 LR15 {{cr.M}} ;;
@@ -1233,7 +1270,6 @@ affine_tail:
   {% endif %}
   HALT ;;
   {% endif %}
-  {% if false %}
   {{number('LR11',stage)}} SET LR8 CR0 ; SET LR4 CR0 ;;
   ADD LR12 LR11 {{cr.M}} ;; ADD LR15 LR12 {{cr.M}} ;;
   output_rows:
@@ -1258,7 +1294,6 @@ affine_tail:
   {{number('LR6',k)}} BLT.S LR5 LR6 output_chunks ;;
   INC LR4 1 ;; BLT.S LR4 {{cr.rows}} output_rows ;;
   HALT ;;
-  {% endif %}
  {% if false %}
  {{number('LR8',stage)}} SET LR9 CR0 ; SET LR2 CR0 ;;
  {{number('LR11',rows)}} {{number('LR12',channels // 32)}} {{number('LR13',128)}} {{number('LR4',32)}}
@@ -1378,7 +1413,17 @@ affine_tail:
   HALT ;;
   {% endif %}
    {% if not direct_output %}
-    {% if false %}
+    {% if true %}
+    {# Residual planes are already in output row/chunk order. #}
+    {{number('LR11',stage)}} SET LR8 CR0 ;;
+    output_direct_loop:
+    ADD LR6 LR11 {{cr.M}} ; LD.MULT R0 LR11 {{cr.tmp}} ;;
+    {{scalar('ADD.FIRST')}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
+    {{scalar('ADD')}} ; ADD LR6 LR6 {{cr.M}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
+    {{scalar('ADD',fmt=rq)}} ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+    INC LR11 1 ; INC LR8 1 ; BLT.S LR8 {{cr.M}} output_direct_loop ;;
+    HALT ;;
+    {% elif false %}
    {# Emit consecutive token runs for each channel pair. The second run
      continues in the first run's partial row when the boundary is unaligned. #}
   {% macro packed_run(tag) %}
@@ -1442,7 +1487,7 @@ affine_tail:
   BNE LR3 CR0 packed_output_batch ;;
   {% endif %}
   HALT ;;
-    {% elif true %}
+    {% elif false %}
     {% macro transpose_tile(tag,n,ds) %}
  SET LR6 LR11 ; SET LR7 CR0 ; LD.MULT R0 LR11 {{cr.tmp}} ;;
  ADD LR5 LR6 {{cr.M}} ; DEC LR7 1 ; LD.MULT R1 LR5 {{cr.tmp}} ;;
@@ -1468,7 +1513,7 @@ affine_tail:
  {% if tiles %}
  {{number('LR14',tiles)}} SET LR10 LR13 ;; DEC LR10 2 ;;
  transpose_tile_loop:
-  {{transpose_tile('full',128,full)}}
+ {{transpose_tile('full',128,full)}}
  DEC LR14 1 ;; BNE LR14 CR0 transpose_tile_loop ;;
  {% endif %}
   {% if tiles %}{{number('LR10',last)}} DEC LR10 2 ;;{% endif %}
