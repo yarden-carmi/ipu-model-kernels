@@ -1,126 +1,131 @@
 [kernel]
 op = "binary_mul_scalar"
 formats = ["e1", "e2"]
-
 [params.broadcast]
 type = "str"
-choices = ["scalar", "none"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 1
-default = 0
+choices = ["col"]
+default = "col"
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
+[params.inner]
+type = "int"
+min = 1
+max = 2147483647
+default = 6
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 786432
+default = 768
 [params.in0_d0]
 type = "int"
 min = 1
-max = 2147483647
+max = 16384
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 12
+max = 16384
+default = 6
 [params.in0_d2]
 type = "int"
 min = 1
-max = 1024
-default = 256
+max = 1
+default = 1
 [params.in0_d3]
 type = "int"
 min = 1
-max = 2147483647
-default = 256
+max = 128
+default = 128
+[params.in1_d0]
+type = "int"
+min = 1
+max = 16384
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 6
+[params.in1_d2]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in1_d3]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in2_d0]
+type = "int"
+min = 1
+max = 16384
+default = 1
+[params.in2_d1]
+type = "int"
+min = 1
+max = 16384
+default = 6
+[params.in2_d2]
+type = "int"
+min = 0
+max = 16384
+default = 511
+[params.in2_d3]
+type = "int"
+min = 1
+max = 128
+default = 128
 [params.out0_d0]
 type = "int"
 min = 1
-max = 2147483647
+max = 16384
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 2147483647
-default = 12
+max = 16384
+default = 6
 [params.out0_d2]
 type = "int"
 min = 1
-max = 1024
-default = 256
+max = 16384
+default = 512
 [params.out0_d3]
 type = "int"
 min = 1
-max = 2147483647
-default = 256
-
+max = 128
+default = 128
 [inputs.in0]
-shape = ["rows", 128]
-range = [-2.0, 2.0]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["in1_d0 * in1_d1 * in1_d3 * ceil(in1_d2 / 128)", 128]
+range = [-2, 2]
+[inputs.in2]
+shape = ["in2_d0 * in2_d1 * in2_d2 * ceil(in2_d3 / 128)", 128]
+range = [-2, 2]
 [outputs.out0]
-shape = ["out_rows", 128]
-
-[inputs.weights]
-shape = ["rows", 128]
-range = [-2.0, 2.0]
-
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 [derived]
-groups = "in0_d0 * in0_d1 * in0_d2"
-cpg = "ceil(in0_d3 / 128)"
-rows = "groups * cpg"
-out_rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
-tail = "ds(((in0_d3 - 1) % 128) + 1)"
-body_limit = "max(rows - 2, 0)"
-scalar_limit = "max(rows - 3, 0)"
-lastchunk_active = "((in0_d2 * 4 - 1) % 128) + 1"
-tail_total = "(((in0_d3 - 1) % 4) + 1) * in0_d2"
-tail_lastchunk_active = "((tail_total - 1) % 128) + 1"
-ds_lastchunk = "ds(lastchunk_active)"
-ds_tail = "ds(tail_lastchunk_active)"
-ds_zero = "ds(0)"
-afull = "min(in0_d3, 128)"
-lg = "min(1, max(0, afull - 1)) + min(1, max(0, afull - 3)) + min(1, max(0, afull - 7)) + min(1, max(0, afull - 15)) + min(1, max(0, afull - 31)) + min(1, max(0, afull - 63)) + min(1, max(0, afull - 127))"
-kexp = "max(0, 5 - lg)"
-coeffc = "65536 + (124 - kexp) * 256"
-planes = "in0_d0 * in0_d1 - 1"
-last_group = "ceil(in0_d2 / 2) - 1"
-ds_full = "ds(128)"
-indices_lo = "0x03020100"
-indices_hi = "0x07060504"
-chunk_count = "max(ceil(in0_d3 / 128) - 1, (rows - 1) * (1 - min(1, (in0_d3 - 64) * (in0_d3 - 64))))"
-chunk_penultimate = "max(0, ceil(in0_d3 / 128) - 2)"
-
+tail = "ds(out0_d3)"
+planes = "out0_d0 * out0_d1 - 1"
+copy_end = "max(0, in2_d2 - 1)"
+copy_loop_end = "max(0, in2_d2 - 2)"
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-body_limit = "CR6"
-ds_lastchunk = "CR7"
-ds_tail = "CR8"
-ds_zero = "CR9"
-coeffc = "CR10"
-planes = "LR6"
-last_group = "LR7"
-ds_full = "CR13"
-indices_lo = "LR8"
-indices_hi = "LR11"
-chunk_count = "LR10"
-chunk_penultimate = "LR9"
-weights = "CR14"
-tail = "CR12"
-scalar_limit = "CR11"
-
+in1 = "CR3"
+in2 = "CR4"
+out0 = "CR5"
+qf_in0 = "CR6"
+qf_in1 = "CR7"
+qf_in2 = "CR8"
+qf_out0 = "CR9"
+tail = "CR10"
+planes = "CR11"
+copy_end = "CR12"
+copy_loop_end = "CR13"
 [cases.default]
