@@ -204,7 +204,7 @@ gather_group:
     SET LR2 CR0 ; SET LR3 CR0 ;;
 {# First and tail chunks get their own masks; only the interior can loop. #}
 {% macro scan(tag) %}
-{% if chunks <= 32 %}
+{% if chunks <= 8 %}
 {% for i in range(chunks) %}{{ caller(tail if loop.last else full, loop.first, loop.last, '') }}{% endfor %}
 {% else %}
 {{ caller(full, true, false, '') }}
@@ -244,12 +244,14 @@ gather_group:
 {% endif %}
     SET LR12 CR0 ;;
     INC LR12 5 ;;
-{{ num('LR15', (2 if opack > 1 else 1) * rows * chunks - 1) }}
-{{ num('LR8', rows * chunks - 1) }}
+{{ num('LR15', chunks) }}
 {% if chunks == 1 %}
     SET LR4 LR2 ;;
 {% endif %}
 row:
+    SET LR7 CR0 ;;
+    DEC LR7 1 ;;
+{{ num('LR8', chunks - 1) }}
 {% if chunks == 1 %}
     INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ source }} LR6 ; DEC LR5 1 ;;
 {% else %}
@@ -289,8 +291,7 @@ row:
 {% endif %}
     MULT.RC.VE LR13 LR13 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR3 {% if chunks > 1 %}; INC LR3 1{% else %}; SET LR5 CR0{% endif %} ; SET LR9 CR0 ;;
     INC LR9 7 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
-{{ num('LR9', chunks) }}
-    ADD LR9 LR9 LR3 ; MULT.VE LR0 {{ cr.tiny }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR9{% if not last %} ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ source }} LR6{% endif %}{% if not step %} ;;
+    ADD LR9 LR15 LR3 ; MULT.VE LR0 {{ cr.tiny }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR9{% if not last %} ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ source }} LR6{% endif %}{% if not step %} ;;
 {% else %} ;;
     DEC LR10 1 ; BNE LR10 CR1 exp_middle ;;
 {% endif %}
@@ -313,7 +314,31 @@ row:
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.SUB ;;
     MULT.VE LR0 {{ 'CR0' if n < 128 else cr.tiny }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.zero_ds }}.H {{ cr.staged }} LR8 ; INC LR8 1{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6{% endif %}{{ step }} ;;
 {% endcall %}
-    {% if chunks > 1 %}SET LR2 LR4 ; {% endif %}BLT.S LR7 LR15 row ;;
+    SET LR2 LR4 ; SET LR3 CR0 ; SET LR1 CR0 ;;
+    INC LR1 128 ;;
+{{ num('LR8', chunks) }}
+{{ num('LR9', chunks) }}
+    SUB LR4 LR2 LR9 ;;
+{{ num('LR10', 7) }}
+{{ num('LR12', chunks) }}
+{% macro output_chunk(ds) %}
+    LD.MULT R0 LR3 {{ cr.staged }} ;;
+    LD.MULT R1 LR8 {{ cr.staged }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.ADD.FIRST ;;
+    MULT.VE LR1 CR1 0 LR0 {{ full }} {{ cr.zero_ds }}.H ; ACC.ADD ; LD.MULT R0 LR10 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 ; INC LR3 1 ; INC LR8 1 ;;
+{% endmacro %}
+{% if chunks > 1 %}
+    DEC LR12 1 ;;
+row_output:
+{{ output_chunk(full) }}
+    DEC LR12 1 ; BNE LR12 CR1 row_output ;;
+{% endif %}
+{{ output_chunk(tail) }}
+{{ num('LR9', rows * chunks - 1) }}
+    SET LR1 CR1 ; SET LR12 CR0 ;;
+    INC LR12 5 ; BLT.S LR2 LR9 row ;;
+    HALT ;;
     SET LR7 CR0 ; SET LR6 CR0 ; SET LR10 CR0 ;;
     DEC LR7 1 ; SET LR1 CR0 ;;
     INC LR10 7 ; INC LR1 128 ;;

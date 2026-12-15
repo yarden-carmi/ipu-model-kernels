@@ -61,7 +61,7 @@ shape = [8, 128]
 [scratch.roots]
 shape = ["2 * chunks", 128]
 [scratch.packed_stage]
-shape = ["4 * rows * chunks", 128]
+shape = ["2 * chunks", 128]
 
 [abi]
 in0 = "CR2"
