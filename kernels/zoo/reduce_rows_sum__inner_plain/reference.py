@@ -49,20 +49,20 @@ def _sub(module, prefix):
 # the replacement's recorded code (§4.6), the operation of op0
 import torch
 
-_STEP_PARAMS = {'kind': 'sum', 'n': 513, 'rows': 513}
+_STEP_PARAMS = {'kind': 'sum', 'n': 2, 'rows': 928256}
 
 def forward(module, x):
-    """Step 2 of 3 of the replacement (reduce_rows), on the flattened input, as the chain check runs it."""
+    """Step 2 of 6 of the replacement (reduce_rows), on the flattened input, as the chain check runs it."""
     p = _STEP_PARAMS
     x = x.reshape(-1)
-    return x.reshape(-1, 513).sum(-1)
+    return x.reshape(-1, 2).sum(-1)
 
 
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    op0 = forward(module, _v(ins[0], [263169], [1], 0))  # the replacement (step 0)
-    return {"out0": _out(op0, [513])}
+    op0 = forward(module, _v(ins[0], [1, 64, 14504, 2], [1856512, 29008, 2, 1], 0))  # the replacement (step 0)
+    return {"out0": _out(op0, [928256])}
 # ---- end of the frozen reference ----
 
 
