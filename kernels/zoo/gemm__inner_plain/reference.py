@@ -62,9 +62,13 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 512, 576], [294912, 576, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1, 256], [256, 256, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 512, 576])}
+    r0 = aten.cat.default([_v(ins[1], [1, 2, 1023, 64], [130944, 65472, 64, 1], 0), _v(op0, [1, 2, 1, 64], [128, 64, 128, 1], 384)], 2)
+    op1 = _pick(r0, 0)  # step 0
+    r0 = aten.reshape.default(_v(op1, [1, 2, 2, 1024, 64], [131072, 65536, 0, 64, 1], 0), [1, 4, 1024, 64])
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op0, [1, 1, 512]), "out1": _out(op2, [1, 4, 1024, 64])}
 # ---- end of the frozen reference ----
 
 
