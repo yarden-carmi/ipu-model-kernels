@@ -4,7 +4,7 @@ formats = ["e1", "e2"]
 
 [params.broadcast]
 type = "str"
-choices = ["scalar", "none"]
+choices = ["scalar"]
 default = "scalar"
 [params.const]
 type = "int"
@@ -24,7 +24,7 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 786432
+default = 98304
 [params.in0_d0]
 type = "int"
 min = 1
@@ -34,17 +34,17 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 12
+default = 512
 [params.in0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 192
 [params.in0_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 320
 [params.out0_d0]
 type = "int"
 min = 1
@@ -54,62 +54,64 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 12
+default = 3
 [params.out0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
+default = 512
 [params.out0_d3]
 type = "int"
 min = 1
 max = 2147483647
-default = 256
-
-[inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
-range = [-2.0, 2.0]
-[inputs.scale]
-shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
-range = [0.1, 0.1]
-[outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
+default = 64
 
 [derived]
-groups = "in0_d0 * in0_d1 * in0_d2"
-group_last = "groups - 1"
 chunks = "ceil(in0_d3 / 128)"
-chunk_last = "chunks - 1"
-rows = "groups * chunks"
-last_row = "rows - 1"
-penultimate = "rows - 2"
-last = "(in0_d3 - 1) % 128 + 1"
-full_lanes = "max(1, groups - 32) * (1 - min(1, (in0_d3 - 32) * (in0_d3 - 32))) + max(1, groups - 2) * (1 - min(1, (in0_d3 - 1500) * (in0_d3 - 1500)))"
-ds_pair = "ds(last) + ds(128) * 65536"
-pack_ds = "ds((2 * in0_d3) % 128) + ds(0) * 65536"
-is_three = "1 - min(1, max(in0_d3 - 3, 3 - in0_d3))"
-src_indices = "0x02010000 * is_three + 0x03020100 * (1 - is_three)"
-dst_indices = "0x05040300 * is_three + 0x07060504 * (1 - is_three)"
-# These coefficients decode as zero in NX8; their FP32 difference is 1/8.
-fp_base = "0x43015c00"
-fp_top = "fp_base + 8192"
-# NX8 coefficient for 1/8, also zero in the FP32 execution path.
-nx_scale = "0x00017c00"
+full_chunks = "chunks - 1"
+groups = "in0_d0 * in0_d1 * in0_d2"
+full = "ds(128)"
+tail = "ds((in0_d3 - 1) % 128 + 1)"
+s0 = "0x00017c2b"
+s1 = "0x00017a20"
+s2 = "0x00017820"
+s3 = "0x00017620"
+s4 = "0x00017420"
+s5 = "0x00017220"
+
+[inputs.in0]
+shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
+range = [-2.0, 2.0]
+[outputs.out0]
+shape = ["out0_d0", "out0_d1", "out0_d2", "out0_d3"]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-src_indices = "CR6"
-chunks = "CR7"
-ds_pair = "CR8"
-chunk_last = "CR10"
-group_last = "CR13"
-last_row = "CR14"
-penultimate = "CR15"
-scale = "CR9"
-dst_indices = "CR11"
-pack_ds = "CR12"
+full = "CR8"
+s0 = "CR6"
+full_chunks = "CR7"
+s2 = "CR9"
+s3 = "CR10"
+s4 = "CR11"
+s5 = "CR15"
+chunks = "CR14"
+groups = "CR13"
+tail = "CR12"
 
 [cases.default]
+in0_d1 = 512
+in0_d2 = 192
+out0_d2 = 512
+out0_d3 = 64
+numel = 98304
+
+[cases.small]
+in0_d1 = 40
+in0_d2 = 6
+out0_d1 = 2
+out0_d2 = 40
+out0_d3 = 3
+numel = 240
