@@ -5,7 +5,7 @@ formats = ["e1", "e2", "e3"]
 type = "int"
 min = 1
 max = 2147483647
-default = 576000
+default = 50176
 [params.in0_d0]
 type = "int"
 min = 1
@@ -15,17 +15,17 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 6
+default = 16
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 1500
+default = 56
 [params.in0_d3]
 type = "int"
 min = 1
 max = 65535
-default = 64
+default = 56
 [params.out0_d0]
 type = "int"
 min = 1
@@ -35,57 +35,44 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 6
+default = 16
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 1500
+default = 56
 [params.out0_d3]
 type = "int"
 min = 1
 max = 65535
-default = 64
+default = 56
 [derived]
-plane_words = "ceil(in0_d2 / 2) * ceil(2 * in0_d3 / 128) * 128"
-plane = "plane_words // 128"
-plane_rem = "plane_words % 128"
-batch_words = "in0_d1 * plane_words"
-batch_rows = "batch_words // 128"
-batch_rem = "batch_words % 128"
-pixel_limit = "2 * in0_d3"
-odd_limit = "in0_d3"
-pair_limit = "max(0, in0_d2 // 2 - 1)"
-pair_rows = "min(1, (2 * in0_d3) % 128)"
-batch_limit = "(in0_d0 - 1) * batch_rows"
-v128 = "128"
-tail_limit = "max(-1, in0_d1 % 128 - 3)"
 full = "ds(128)"
 one = "ds(1)"
-tail = "ds(in0_d1 % 128)"
-tile_count = "max(0, in0_d1 // 128 - 1)"
+zero = "ds(0)"
+tail9 = "ds((9 * in0_d3 - 1) % 128 + 1)"
+tailrem = "ds((max(1, (in0_d2 % 9) * in0_d3) - 1) % 128 + 1)"
+groups = "max(0, in0_d2 // 18 - 1)"
+channels = "in0_d0 * in0_d1 - 1"
+step = "9 * ceil(2 * in0_d3 / 128)"
+tailstep = "ceil((in0_d2 % 18) / 2) * ceil(2 * in0_d3 / 128)"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 2)", "ceil(in0_d3 * 2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 9)", "ceil(out0_d3 * 9 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-plane = "CR6"
-tile_count = "CR7"
-v128 = "CR8"
-plane_rem = "CR9"
-pixel_limit = "CR10"
-batch_rows = "CR11"
-pair_rows = "CR12"
-one = "CR13"
-full = "CR14"
-tail = "CR15"
-batch_limit = "LR14"
-tail_limit = "LR15"
-pair_limit = "LR5"
-odd_limit = "LR3"
+full = "CR6"
+one = "CR7"
+tail9 = "CR8"
+tailrem = "CR9"
+groups = "CR10"
+channels = "CR11"
+step = "CR12"
+tailstep = "CR13"
+zero = "CR14"
 [cases.default]
