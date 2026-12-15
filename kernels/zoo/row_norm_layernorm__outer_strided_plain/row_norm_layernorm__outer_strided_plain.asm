@@ -9,7 +9,7 @@
 {# Store normalized chunks directly in the consumer's channel-lane layout. #}
 {% set direct_output = false %}
 {% set aligned_output = channels % 128 == 0 %}
-{% set unroll = 4 %}
+{% set unroll = 2 %}
 {% set padded_input = (in0_d1*in0_d2) % 128 and in0_d0 > 1 %}
 {% set fused_row_tail = false %}
 {% set exact_recip = 2**(channels.bit_length()-1) == channels %}
@@ -123,7 +123,8 @@
 {% endmacro %}
 {% macro center(ds,advance) %}
  LD.MULT R0 LR5 {{ cr.tmp }} ; SET LR1 LR8 ;;
- {{ scalar('ADD.FIRST',fmt=iq) }} ; LD.MULT R0 LR1 {{ cr.tmp }}{% if advance %} ; INC LR5 1{% endif %} ;;
+ {{ scalar('ADD.FIRST',fmt=iq) }} ; ADD LR4 LR5 {{step}} ; LD.MULT R0 LR4 {{cr.tmp}} ;;
+ {{ scalar('ADD',fmt=iq) }} ; LD.MULT R0 LR1 {{ cr.tmp }}{% if advance %} ; INC LR5 1{% endif %} ;;
  {% for i in range(4) %}
   {{ scalar('SUB') }}{% if not loop.last %} ; INC LR1 1 ; LD.MULT R0 LR1 {{ cr.tmp }}{% else %} ; ACTIVATE.QUANTIZE identity {{ ds }} {{ q }} {{ cr.tmp }} LR9{% endif %} ;;
  {% endfor %}
@@ -884,22 +885,19 @@ row_loop:
    {% if true %}
    {% if false %}
    SET LR0 CR0 ; SET LR3 CR0 ; SET LR12 LR2 ;; SET LR5 CR0 ;;
-   {{number('LR6',in0_d1//128)}} {{number('LR10',channels)}}
+   {{number('LR6',(in0_d1+127)//128)}} {{number('LR10',channels)}}
    {% if in0_d1%128 %}{{number('LR13',128-in0_d1%128)}}{% endif %}
    {{number('LR8',input_stage)}} {{number('LR15',input_stage+k)}}
-   initial_lane:
-   BLT.S LR12 {{cr.view_limits}}.H initial_ready ;;
+    {{number('LR11',128)}}
+    initial_lane:
+    BLT.S LR12 LR11 initial_ready ;;
    DEC LR12 128 ; INC LR3 1 ; B initial_lane ;;
    initial_ready:
-   DEC LR5 1 ; LD.MULT R0 LR3 {{cr.in0}} ;;
+    DEC LR11 1 ; DEC LR5 1 ; LD.MULT R0 LR3 {{cr.in0}} ;;
    strided_element:
    MULT.EE LR12 CR1 0 LR0 {{full}} {{source_q}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1 ; DEC LR10 1 ; BEQ LR10 CR1 strided_tail ;;
-   ADD LR3 LR3 LR6 {% if in0_d1%128 %}; INC LR12 {{in0_d1%128}} ; BLT.S LR12 LR13 strided_load{% endif %} ;;
-   {% if in0_d1%128 %}
-   DEC LR12 128 ; INC LR3 1 ;;
-   {% endif %}
-   strided_load:
-   LD.MULT R0 LR3 {{cr.in0}} ; BLT.S LR5 {{cr.view_limits}}.L strided_element ;;
+    strided_load:
+    ADD LR3 LR3 LR6 ; LD.MULT R0 LR3 {{cr.in0}} ; BLT.S LR5 LR11 strided_element ;;
    {{gathered(full)}} INC LR15 1 ; DEC LR5 128 ; LD.MULT R0 LR3 {{cr.in0}} ; B strided_element ;;
    strided_tail:
    {{gathered(tail)}}
@@ -983,10 +981,10 @@ row_loop:
    {{gathered(tail)}}
    {% endif %}
    {% else %}
-   {{packed_input()}}
+   {# The strided gather above already staged this row. #}
    {% endif %}
    {% else %}
-   {{packed_input()}}
+   {# The strided gather above already staged this row. #}
    {% endif %}
    {% endif %}
    {{number('LR13',k)}}
@@ -1168,14 +1166,14 @@ variance_loop:
   {% elif k == 3 %}
   {% for i in range(k) %}{{ affine(tail if loop.last else full,not loop.last) }}{% endfor %}
     {% else %}
- affine_loop:
+  affine_loop:
  BEQ LR5 LR6 affine_tail ;;
  {{ affine(full,true) }} INC LR5 1 ; B affine_loop ;;
 affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
            {% if k > unroll %}BLT.S LR2 {{ cr.rows }} row_loop ;;{% endif %}
-  {% if false %}
+  {% if rows > 0 %}
   {# Transpose normalized residual planes into the consumer's 64-token tiles. #}
   {{number('LR11',stage)}} ADD LR12 LR11 {{cr.M}} ;;
   ADD LR15 LR12 {{cr.M}} ;; ADD LR4 LR15 {{cr.M}} ;;
@@ -1235,6 +1233,7 @@ affine_tail:
   {% endif %}
   HALT ;;
   {% endif %}
+  {% if false %}
   {{number('LR11',stage)}} SET LR8 CR0 ; SET LR4 CR0 ;;
   ADD LR12 LR11 {{cr.M}} ;; ADD LR15 LR12 {{cr.M}} ;;
   output_rows:
@@ -1259,6 +1258,7 @@ affine_tail:
   {{number('LR6',k)}} BLT.S LR5 LR6 output_chunks ;;
   INC LR4 1 ;; BLT.S LR4 {{cr.rows}} output_rows ;;
   HALT ;;
+  {% endif %}
  {% if false %}
  {{number('LR8',stage)}} SET LR9 CR0 ; SET LR2 CR0 ;;
  {{number('LR11',rows)}} {{number('LR12',channels // 32)}} {{number('LR13',128)}} {{number('LR4',32)}}
@@ -1378,7 +1378,7 @@ affine_tail:
   HALT ;;
   {% endif %}
    {% if not direct_output %}
-    {% if true %}
+    {% if false %}
    {# Emit consecutive token runs for each channel pair. The second run
      continues in the first run's partial row when the boundary is unaligned. #}
   {% macro packed_run(tag) %}
@@ -1442,7 +1442,7 @@ affine_tail:
   BNE LR3 CR0 packed_output_batch ;;
   {% endif %}
   HALT ;;
-    {% elif false %}
+    {% elif true %}
     {% macro transpose_tile(tag,n,ds) %}
  SET LR6 LR11 ; SET LR7 CR0 ; LD.MULT R0 LR11 {{cr.tmp}} ;;
  ADD LR5 LR6 {{cr.M}} ; DEC LR7 1 ; LD.MULT R1 LR5 {{cr.tmp}} ;;
@@ -1468,7 +1468,7 @@ affine_tail:
  {% if tiles %}
  {{number('LR14',tiles)}} SET LR10 LR13 ;; DEC LR10 2 ;;
  transpose_tile_loop:
- {{transpose_tile('full',128,full)}}
+  {{transpose_tile('full',128,full)}}
  DEC LR14 1 ;; BNE LR14 CR0 transpose_tile_loop ;;
  {% endif %}
   {% if tiles %}{{number('LR10',last)}} DEC LR10 2 ;;{% endif %}
