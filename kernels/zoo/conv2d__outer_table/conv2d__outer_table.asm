@@ -361,7 +361,7 @@ tail:
     SET LR3 LR5 ; SET LR8 LR4 ; SET LR2 LR5 ;;
     {% if padding %}INC LR2 {{padding}} ;;{% endif %}
     SET LR4 CR0 ; SET LR9 CR0 ;;
-    {{number('LR10', (cout + 127) // 128)}}
+    {{number('LR10', out0_d3 * ((cout + 127) // 128))}}
     BEQ LR2 CR0 pack_begin ;;
 pack_y_offset:
     ADD LR4 LR4 LR10 ; DEC LR2 1 ; BNE LR2 CR1 pack_y_offset ;;
@@ -369,9 +369,6 @@ pack_begin:
     {{number('LR14', out0_d3)}}
 pack_pairs:
     {{output_group('pair', 1)}}
-{% for i in range((((out0_d2 - 1) * ((cout + 127) // 128)) + 254) // 255) %}
-    INC LR4 {{[255, (out0_d2 - 1) * ((cout + 127) // 128) - 255*i]|min}} ;;
-{% endfor %}
     INC LR9 {{ob}} ; DEC LR14 1 ; BNE LR14 CR1 pack_pairs ;;
     SET LR5 LR3 ; SET LR4 LR8 ;;
     INC LR5 {{stride}} ; ADD LR4 LR4 {{cr.pitch}}.L ;;
