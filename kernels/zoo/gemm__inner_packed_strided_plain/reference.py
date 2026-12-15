@@ -62,9 +62,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 512, 4, 64], [0, 64, 32768, 1], 0).reshape([1, 512, 256]), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1500, 512])}
+    return {"out0": _out(op0, [1, 512, 256])}
 # ---- end of the frozen reference ----
 
 
@@ -94,15 +94,33 @@ def _balance(high, low, split, factor=0.65):
 
 
 def fold(module, **params):
-    weight = module.weight.detach().double()
-    n, k = weight.shape
+    n, k = params['n'], params['k']
+    weight = module.weight.detach().double().reshape(n, k)
+    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    rows = weight.reshape(-1, 128, k).transpose(1, 2)
+    high, low = _digits(rows, 5).unbind(-2)
+    digits = torch.stack((high, low), dim=-2).reshape(-1, k * 2, 128)
+    bias = weight.new_zeros((digits.shape[0], 1, 128))
+    if params['bias'] and getattr(module, 'bias', None) is not None:
+        bias = torch.nn.functional.pad(module.bias.detach().double(), (0, (-n) % 128)).reshape(-1, 1, 128)
+    return {'w': torch.cat((bias, digits), dim=1).reshape(-1, 128).float()}
+
+def _previous_fold(module, **params):
+    n, k = params['n'], params['k']
+    source = getattr(module, 'weight', getattr(module, 'op0_weight', None))
+    weight = source.detach().double().reshape(n, k)
+    source_bias = getattr(module, 'bias', getattr(module, 'op0_bias', None))
+    bias = source_bias.detach().double().reshape(n) if source_bias is not None else weight.new_zeros(n)
+    if hasattr(module, 'op1_running_var'):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = weight * scale[:, None]
+        bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
     padded = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
     exponent = torch.frexp(padded.abs().amax(dim=-1, keepdim=True))[1]
     coarse = torch.ldexp(torch.ldexp(padded, 5 - exponent).round(), exponent - 5)
     w = torch.stack((coarse, padded - coarse), dim=2).reshape(-1, 128).float()
     b = torch.zeros((n, 128), dtype=torch.float32)
-    if params['bias'] and module.bias is not None:
-        b[:, 0] = module.bias.detach().float()
+    b[:, 0] = bias.float()
     return {'w': w, 'b': b}
 
 def _seed_fold(module, **params):
