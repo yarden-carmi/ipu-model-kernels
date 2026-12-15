@@ -38,11 +38,6 @@ type = "int"
 min = 1
 max = 65535
 default = 1
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 1
 [params.out0_d0]
 type = "int"
 min = 1
@@ -58,20 +53,13 @@ type = "int"
 min = 1
 max = 65535
 default = 1
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65535
-default = 1
 [derived]
 tiles = "ceil(n / 128)"
 tail = "halves(ds(128), ds((n - 1) % 128 + 1))"
 empty = "ds(0)"
-fine = "qf(1, 1, 8)"
-ipack = "in0_d2"
-irows = "2 * ceil((in0_d3 * in0_d2) / 256)"
+fine = "qf(1, 2, 8)"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / ipack) * irows", 128]
+shape = ["in0_d0 * ceil(in0_d1 / 256) * 256 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
 shape = ["tiles * 2 * (k + 1) + 1", 128]
@@ -80,12 +68,12 @@ range = [-1, 1]
 shape = [5, 128]
 range = [0, 0]
 [inputs.neg]
-shape = [5, 128]
+shape = [4, 128]
 range = [-16, 0]
 [scratch.tmp]
-shape = [33, 128]
+shape = [32, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
