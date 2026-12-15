@@ -21,10 +21,11 @@ lane_{{ i }}:
     {% if i %}INC LR13 1 ;{% endif %} LD.LUT {{ i }} CR0 LR13 ;;
 {% endfor %}
     SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
-    SET LR14 CR0 ; SET LR15 CR0 ; SET LR11 CR0 ;;
-    INC LR14 128 ; INC LR15 128 ;;
+    SET LR15 CR0 ; SET LR11 CR0 ;;
+    INC LR15 128 ;;
     INC LR15 128 ; DEC LR11 1 ;;
 row:
+    SET LR14 CR0 ;; INC LR14 64 ;;
     SET LR4 CR0 ; SET LR6 LR5 ; SET LR9 CR0 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ;;
 {% for i in range(tiles) %}
     {{ gemm(i, t if loop.last else f) }}
@@ -34,6 +35,7 @@ row:
 {% set ds = t if loop.last else f %}
     MULT.RC.VS LR0 0 LR0 {{ ds }} {{ qs }} ; AGG.SUM{% if loop.first %}.FIRST{% endif %} LR0 {{ ds }} ; INC LR9 1{% if not loop.last %} ; LD.MULT.CYCLIC LR9 {{ cr.temp }} LR0{% endif %} ;;
 {% endfor %}
+    SET LR14 CR0 ;; INC LR14 128 ;;
     ACTIVATE.QUANTIZE identity {{ f }} {{ qs }} {{ cr.temp }} LR9 ; SET LR6 CR0 ; LD.MULT.CYCLIC LR6 {{ cr.norm }} LR14 ;;
     LD.MULT R0 LR9 {{ cr.temp }} ;;
     MULT.RC.VE LR14 LR0 0 LR0 {{ f }} {{ qs }} ; ACC.ADD.FIRST ; INC LR6 1 ; LD.MULT R0 LR6 {{ cr.norm }} ;;
