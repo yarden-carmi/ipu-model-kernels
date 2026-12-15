@@ -64,7 +64,9 @@ def reference(module, *ins, _round=None, **params):
     r_ = _round or (lambda t, where: t)
     r0 = aten.linear.default(_v(ins[0], [1, 512, 576], [294912, 576, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 512, 192])}
+    r0 = aten.reshape.default(_v(op0, [1, 3, 3, 512, 64], [98304, 64, 0, 192, 1], 0), [1, 9, 512, 64])
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op0, [1, 512, 192]), "out1": _out(op1, [1, 9, 512, 64])}
 # ---- end of the frozen reference ----
 
 

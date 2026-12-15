@@ -12,6 +12,10 @@ in0_d2 = {type = "int", min = 1, default = 576}
 out0_d0 = {type = "int", min = 1, default = 1}
 out0_d1 = {type = "int", min = 1, default = 512}
 out0_d2 = {type = "int", min = 1, default = 192}
+out1_d0 = {type = "int", min = 1, default = 1}
+out1_d1 = {type = "int", min = 1, default = 9}
+out1_d2 = {type = "int", min = 1, default = 512}
+out1_d3 = {type = "int", min = 1, default = 64}
 [derived]
 pitch = "ceil(in0_d1 / 128)"
 full = "ds(128)"
@@ -29,6 +33,8 @@ shape = ["in0_d0 * in0_d2 * pitch", 128]
 shape = ["2 + n * wrows", 128]
 [outputs.out0]
 shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 128)", 128]
+[outputs.out1]
+shape = ["out1_d0 * out1_d1 * out1_d3 * ceil(out1_d2 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -42,6 +48,7 @@ tlast = "CR10"
 nm1 = "CR11"
 Cm1 = "CR12"
 batch = "LR14"
-kend = "CR14"
+out1 = "CR13"
+qf_out1 = "CR14"
 d0m1 = "CR15"
 [cases.default]
