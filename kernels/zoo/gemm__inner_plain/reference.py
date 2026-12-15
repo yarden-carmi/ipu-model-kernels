@@ -62,20 +62,26 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1214, 3072], [3729408, 3072, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1, 576], [576, 576, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 1214, 768], [932352, 768, 1], 0), _v(ins[1], [1, 1214, 768], [932352, 768, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 1214, 768])}
+    r0 = aten.cat.default([_v(ins[1], [1, 3, 1023, 64], [196416, 64, 192, 1], 0), _v(op0, [1, 3, 1, 64], [192, 64, 192, 1], 0)], 2)
+    op1 = _pick(r0, 0)  # step 0
+    r0 = aten.reshape.default(_v(op1, [1, 3, 3, 1024, 64], [196608, 65536, 0, 64, 1], 0), [1, 9, 1024, 64])
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op0, [1, 1, 192]), "out1": _out(op2, [1, 9, 1024, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Store each channel's broadcast bias followed by its K rows."""
-    weight = module.weight.detach().double()
-    n, k = weight.shape
-    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
-    data = torch.cat((bias[:, None], weight), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    return {"w": data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128).float().contiguous()}
+    n, k = int(params["n"]), int(params["k"])
+    weight = module.weight.detach().reshape(n, k).double()
+    weight = torch.nn.functional.pad(weight, (0, 0, 0, (-n) % 128))
+    rows = weight.reshape(-1, 128, k).permute(0, 2, 1)
+    digits = []
+    for _ in range(3):
+        _, exponent = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+        grid = torch.ldexp(torch.ones_like(rows[..., :1]), exponent - 4)
+        digit = (rows / grid).round() * grid
+        digits.append(digit)
+        rows = rows - digit
+    return {"w": torch.stack(digits, dim=2).reshape(-1, 128).float()}
