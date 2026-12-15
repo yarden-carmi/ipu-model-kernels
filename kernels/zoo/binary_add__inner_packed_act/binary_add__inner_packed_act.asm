@@ -13,14 +13,16 @@
     MULT.EE LR2 {{cr.eps_scale}} 0 LR0 CR15.L {{cr.qf_out0}}.L ; ACC.ADD.FIRST ; INC LR1 1 ; INC LR3 1 ; INC LR4 1 ;;
     MULT.VE LR0 CR1 0 LR0 CR15.L {{cr.qf_in0}}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{act_out0}} {{mask}} {{cr.qf_out0}}.L {{cr.out0}} LR3 ; LD.MULT R0 LR1 {{cr.in0}} ; INC LR5 1 ;;
 {% endmacro %}
-{% if in0_d2 <= 9 and in0_d2 * in0_d3 < 128 and 9 * in0_d3 <= 256 %}
+{% if in0_d2 <= 8 and in0_d2 * in0_d3 < 128 and 8 * in0_d3 <= 512 %}
 short_loop:
     {{ row(cr.last_tail ~ '.L') }}
+    {{ row(cr.tail ~ '.L') }}
+    {{ row(cr.tail ~ '.L') }}
     {{ row(cr.tail ~ '.L') }}
     BLT.S LR4 {{cr.rows}} short_loop ;;
 {% else %}
 row_loop:
-{% if in0_d2 > 9 %}
+{% if in0_d2 > 8 %}
     SET LR10 {{lr.full_count}} ;;
     BLT.S LR6 {{lr.groups_minus_one}} mask_group ;;
 {% endif %}
@@ -28,12 +30,12 @@ row_loop:
 mask_group:
     BLT.S LR5 LR10 mask_full ;;
     BLT.S LR10 LR5 mask_zero ;;
-{% if in0_d2 > 9 %}
+{% if in0_d2 > 8 %}
     BLT.S LR6 {{lr.groups_minus_one}} mask_full_tail ;;
 {% endif %}
     {{ row(cr.last_tail ~ '.L') }}
     BEQ CR0 CR0 next_group ;;
-{% if in0_d2 > 9 %}
+{% if in0_d2 > 8 %}
 mask_full_tail:
     {{ row(cr.full_tail ~ '.L') }}
     BEQ CR0 CR0 next_group ;;
