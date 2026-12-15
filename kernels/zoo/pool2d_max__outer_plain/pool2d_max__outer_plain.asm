@@ -12,13 +12,13 @@ MULT.RC.VE LR0 CR1 0 LR12 {{ full }} {{ q }} ; AGG.MAX{% if first %}.FIRST{% end
 {%- endmacro %}
     SET LR1 CR0 ; SET LR2 CR0 ; SET LR15 CR0 ;;
 plane:
-    SET LR0 CR0 ; SET LR3 CR0 ;;
+    SET LR0 CR0 ; SET LR3 CR0 ; SET LR5 CR0 ;;
 {% if padding %}    DEC LR0 {{ padding }} ;;
 {% endif %}
 row:
-    SET LR4 CR0 ; SET LR5 CR0 ; SET LR8 LR1 ;;
+    SET LR4 CR0 ; SET LR8 LR1 ;;
 {% if padding %}    DEC LR4 {{ padding }} ;;
-{% for _ in range(padding) %}    SUB LR8 LR8 {{ cr.segments }} ;;{% endfor %}{% endif %}
+{% for _ in range(padding) %}    DEC LR8 {{ (in0_d2 + 127) // 128 }} ;;{% endfor %}{% endif %}
 {% if single_segment %}
 {# Clip Y once per output row; each loaded column supplies all its Y taps. #}
     SET LR13 LR0 ; SET LR14 LR0 ; SET LR12 CR0 ; BGE.S LR0 CR0 ystart_ready ;;
@@ -62,8 +62,8 @@ first_tap:
 next_column:
     {{ ytaps(false) }}
 column_done:
-    BEQ LR10 LR11 pixel_done ;;
-    INC LR10 1 ; INC LR7 1 ; SET LR6 LR13 ; LD.MULT R0 LR7 {{ cr.in0 }} ; B next_column ;;
+    INC LR10 1 ; INC LR7 1 ; SET LR6 LR13 ; BEQ LR10 LR11 pixel_done ;;
+    LD.MULT R0 LR7 {{ cr.in0 }} ; B next_column ;;
 vector_columns:
     LD.MULT.CYCLIC LR7 {{ cr.in0 }} LR12 ; BEQ LR10 LR11 vector_single ;;
     DEC LR11 1 ;;
@@ -99,7 +99,7 @@ yready:
 more_{{ x }}:
     MULT.EE LR13 CR1 0 LR12 {{ full }} {{ q }} ; AGG.MAX LR5 {{ one }} ;;
 xnext_{{ x }}:
-{% if not loop.last %}    INC LR11 1 ; ADD LR7 LR7 {{ cr.segments }} ;;
+{% if not loop.last %}    INC LR11 1 ; INC LR7 {{ (in0_d2 + 127) // 128 }} ;;
 {% else %}    SET LR10 LR10 ;;
 {% endif %}{% endfor %}
 ynext:
@@ -113,9 +113,25 @@ ynext:
 advance:
     INC LR4 {{ stride }} ; ADD LR8 LR8 {{ cr.xstep }} ; B pixel ;;
 rowtail:
+{% if out0_d3 <= 64 %}
+    INC LR3 1 ;;
+    BLT.S LR3 {{ cr.rows }} packed_continue ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_tail }}.{% if out0_d2 % 2 %}H{% else %}L{% endif %} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ; B plane_done ;;
+packed_continue:
+    SET LR6 LR3 ;;
+    INC.MODP2 LR6 CR0 1 ;;
+    BNZ LR6 packed_next ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; SET LR5 CR0 ;;
+    INC LR2 1 ; INC LR0 {{ stride }} ; B row ;;
+packed_next:
+    INC LR0 {{ stride }} ; B row ;;
+plane_done:
+{% else %}
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    INC LR2 1 ; INC LR3 1 ;;
+    INC LR2 1 ; INC LR3 1 ; SET LR5 CR0 ;;
     INC LR0 {{ stride }} ; BLT.S LR3 {{ cr.rows }} row ;;
+{% endif %}
     INC LR15 1 ; ADD LR1 LR1 {{ cr.plane }} ;;
     BLT.S LR15 {{ cr.planes }} plane ;;
     HALT ;;

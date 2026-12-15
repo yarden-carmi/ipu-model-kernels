@@ -80,11 +80,12 @@ default = 112
 shape = ["in0_d0", "in0_d1", "in0_d3", "ceil(in0_d2 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / min(2, max(1, 128 // out0_d3)))", "ceil(out0_d3 * min(2, max(1, 128 // out0_d3)) / 128)", 128]
 
 [derived]
 mask = "halves(ds(128), ds(1))"
 tail = "halves(ds((out0_d3 - 1) % 128 + 1), ds(k))"
+packed_tail = "halves(ds(min(128, out0_d3 * min(2, out0_d2))), ds(min(128, out0_d3)))"
 segments = "ceil(in0_d2 / 128)"
 plane = "in0_d3 * ceil(in0_d2 / 128)"
 xstep = "stride * ceil(in0_d2 / 128)"
@@ -99,7 +100,6 @@ in0 = "CR2"
 out0 = "CR3"
 mask = "CR4"
 tail = "CR5"
-segments = "CR6"
 plane = "CR7"
 xstep = "CR8"
 height = "CR9"
@@ -109,6 +109,7 @@ xend = "CR12"
 planes = "CR13"
 qf_in0 = "CR14"
 qf_out0 = "CR15"
+packed_tail = "CR6"
 
 [cases.default]
 k = 2
