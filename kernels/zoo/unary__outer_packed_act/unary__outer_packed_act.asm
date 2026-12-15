@@ -1,24 +1,36 @@
-{% set chunks = (in0_d1 * 2 + 127) // 128 %}
-{% macro row(ds, prefetch=true, branch=false, inner='') %}
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR2 1 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 {% if prefetch %}; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 {% endif %}{% if branch %}; INC LR3 1 ; BLT.S LR3 LR15 rows{% endif %}{% if inner %}; INC LR4 1 ; BLT.S LR4 LR14 {{ inner }}{% endif %} ;;
+{% macro row(mask, zero=false) %}
+    MULT.RC.VE LR0 {{ 'CR0' if zero else 'CR1' }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR2 1 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
 {% endmacro %}
-{% macro group(last=false) %}
-{% if chunks > 32 %}
-    SET LR4 CR0 ;;
-inner_{{ 'last' if last else 'loop' }}:
-    {{ row(cr.full, true, false, 'inner_last' if last else 'inner_loop') }}
-    {{ row(cr.tail, not last, not last) }}
+{% macro repeats(n, mask, zero=false) %}
+{% if n <= 32 %}
+{% for i in range(n) %}{{ row(mask, zero) }}{% endfor %}
 {% else %}
-{% for i in range(chunks) %}
-    {{ row(cr.tail if loop.last else cr.full, not (last and loop.last), not last and loop.last) }}
-{% endfor %}
+    SET LR5 CR0 ;;
+loop_{{ caller_tag }}:
+    MULT.RC.VE LR0 {{ 'CR0' if zero else 'CR1' }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR2 1 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ mask }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR5 1 ; BLT.S LR5 {{ cr.last }} loop_{{ caller_tag }} ;;
 {% endif %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; DEC LR2 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-{% if in0_d0 * in0_d3 * ((in0_d2 + 1) // 2) > 1 %}
-rows:
-    {{ group() }}
+{% if in0_d3 % 64 == 0 and in0_d0 <= 2 %}
+flat_rows:
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; INC LR2 1 ; ACTIVATE.QUANTIZE {{ act_out0 }} {{ cr.odd_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; INC LR3 1 ; BLT.S LR3 {{ cr.last }} flat_rows ;;
+{% else %}
+planes:
+{% for g in range(in0_d3 // 64) %}
+{% for r in range((64 * in0_d0 + 127) // 128) %}
+    {{ row(cr.odd_tail if r == (64 * in0_d0 + 127) // 128 - 1 else cr.full) }}
+{% endfor %}
+{% endfor %}
+{% if in0_d3 % 64 %}
+{% for r in range((64 * in0_d0 + 127) // 128) %}
+{% if r < ((in0_d3 % 64) * in0_d0 + 127) // 128 %}
+    {{ row(cr.tail if r == ((in0_d3 % 64) * in0_d0 + 127) // 128 - 1 else cr.full) }}
+{% else %}
+    {{ row(cr.full, true) }}
 {% endif %}
-    {{ group(true) }}
+{% endfor %}
+{% endif %}
+    INC LR3 1 ; BLT.S LR3 {{ cr.groups_last }} planes ;;
+{% endif %}
     HALT ;;
