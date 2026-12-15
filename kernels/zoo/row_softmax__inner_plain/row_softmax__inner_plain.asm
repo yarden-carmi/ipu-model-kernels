@@ -1,4 +1,7 @@
 {# Read each handed lane-3 row in place. #}
+{% set in0_d2 = 1 %}
+{% set in0_d3 = in0_d1 %}
+{% set out0_d2 = 1 %}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set root = cr.scratch_qf ~ '.L' %}
@@ -8,7 +11,7 @@
 {% set chunks = (n+127)//128 %}
 {% set ipack = 1 %}
 {% set opack = 1 %}
-{% set outer = n == in0_d1 and n != in0_d3 %}
+{% set outer = false %}
 {% set source = cr.in0 %}
 {% set act = act_out0 | default('identity') %}
 {% macro lut(table, clear3=false, prime=false) %}
@@ -204,7 +207,7 @@ gather_group:
     SET LR2 CR0 ; SET LR3 CR0 ;;
 {# First and tail chunks get their own masks; only the interior can loop. #}
 {% macro scan(tag) %}
-{% if chunks <= 8 %}
+{% if chunks <= 2 %}
 {% for i in range(chunks) %}{{ caller(tail if loop.last else full, loop.first, loop.last, '') }}{% endfor %}
 {% else %}
 {{ caller(full, true, false, '') }}
@@ -316,8 +319,8 @@ row:
 {% endcall %}
     SET LR2 LR4 ; SET LR3 CR0 ; SET LR1 CR0 ;;
     INC LR1 128 ;;
-{{ num('LR8', chunks) }}
 {{ num('LR9', chunks) }}
+    SET LR8 LR9 ;;
     SUB LR4 LR2 LR9 ;;
 {{ num('LR10', 7) }}
 {{ num('LR12', chunks) }}
@@ -328,7 +331,7 @@ row:
     MULT.VE LR1 CR1 0 LR0 {{ full }} {{ cr.zero_ds }}.H ; ACC.ADD ; LD.MULT R0 LR10 {{ cr.tmp }} ;;
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 ; INC LR3 1 ; INC LR8 1 ;;
 {% endmacro %}
-{% if chunks > 1 and chunks <= 8 %}
+{% if chunks > 1 and chunks <= 2 %}
 {% for i in range(chunks - 1) %}
 {{ output_chunk(full) }}
 {% endfor %}
@@ -343,6 +346,7 @@ row_output:
     SET LR1 CR1 ; SET LR12 CR0 ;;
     INC LR12 5 ; BLT.S LR2 LR9 row ;;
     HALT ;;
+{% if false %}
     SET LR7 CR0 ; SET LR6 CR0 ; SET LR10 CR0 ;;
     DEC LR7 1 ; SET LR1 CR0 ;;
     INC LR10 7 ; INC LR1 128 ;;
@@ -404,6 +408,7 @@ direct_next:
 packed_zero_direct:
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ qo }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ cr.zero_ds }}.L {{ qo }} {{ cr.out0 }} LR7 ; INC LR7 1 ; DEC LR9 1 ; BNE LR9 CR1 packed_zero_direct ;;
     HALT ;;
+{% endif %}
 {% endif %}
 {% endif %}
 {% endif %}
