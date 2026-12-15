@@ -1,0 +1,76 @@
+[kernel]
+op = "ordered_eq_vector_dec12"
+formats = ["e3"]
+[params.elements]
+type = "int"
+min = 1
+default = 50176
+[params.in0_d0]
+type = "int"
+min = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+default = 224
+[params.in0_d2]
+type = "int"
+min = 1
+default = 224
+[params.in1_d0]
+type = "int"
+min = 1
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+default = 224
+[params.in1_d2]
+type = "int"
+min = 1
+default = 224
+[params.out0_d0]
+type = "int"
+min = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+default = 224
+[params.out0_d2]
+type = "int"
+min = 1
+default = 224
+[derived]
+rows = "in0_d0 * in0_d1 * ((in0_d2 + 127) // 128)"
+full = "ds(128)"
+gain = "constant(0, 191, 1, 1)"
+tail = "ds((in0_d2 - 1) % 128 + 1)"
+chunks = "(in0_d2 + 127) // 128"
+outer = "in0_d0 * in0_d1"
+[inputs.in0]
+shape = ["rows", 128]
+[inputs.in1]
+shape = ["rows", 128]
+[inputs.one]
+shape = [1, 128]
+[scratch.work]
+shape = [2, 128]
+[outputs.out0]
+shape = ["rows", 128]
+[abi]
+in0 = "CR2"
+in1 = "CR3"
+out0 = "CR4"
+work = "CR5"
+rows = "CR6"
+full = "CR7"
+gain = "CR8"
+qf_in0 = "CR9"
+qf_in1 = "CR10"
+qf_out0 = "CR11"
+one = "CR12"
+tail = "CR13"
+chunks = "CR14"
+outer = "CR15"
+[cases.default]
