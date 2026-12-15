@@ -86,6 +86,7 @@ INC LR5 1 ; DEC LR7 1 ;;
 BNE LR7 CR0 tile_slice ;;
 SET LR2 LR9 ;;
 {% endif %}
+SET LR14 CR0 ;;
 row_loop:
 SET LR6 LR12 ;;
 {% for i in range(5) %}{% if i %}INC LR6 1 ; {% endif %}LD.LUT {{ i }} CR0 LR6 ;;{% endfor %}
@@ -122,8 +123,6 @@ SET LR5 CR0 ;; INC LR5 {{ 8 + i }} ; ACTIVATE.QUANTIZE identity {{ full }} {{ gq
 {% endfor %}
 SET LR2 CR0 ; SET LR3 CR0 ;; INC LR3 128 ;;
 {% elif true %}
-SET LR0 CR0 ; SET LR3 CR0 ; SET LR14 CR0 ;; INC LR3 128 ;;
-SET LR10 CR0 ;; INC LR10 128 ;;
 {% endif %}
 SET LR5 LR2 ; LD.MULT.CYCLIC LR5 {{ cr.input_view }} LR3 ;;
 {% for i in range(k) %}
@@ -182,14 +181,17 @@ transpose_single_{{ chunk }}:
 MULT.EE LR4 CR1 0 LR14 {{ full }} {{ cr.qf_weight }}.L ; AGG.SUM.FIRST LR14 {{ cr.transpose_ds }}.L ; INC LR4 1 ;;
 ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.transpose_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ; BLT.S LR4 LR11 transpose_single_{{ chunk }} ;;
 {% else %}
+{% for group in range((rows + 63) // 64) %}
 SET LR6 CR0 ;;
-{% set base = 256 + chunk %}
+{% set base = 256 + chunk + group * 64 * k %}
 {% for z in range(base // 255) %}INC LR6 255 ;;{% endfor %}
 {% if base % 255 %}INC LR6 {{ base % 255 }} ;;{% endif %}
-SET LR8 CR0 ; SET LR13 CR0 ;; DEC LR8 1 ; {% for z in range((rows - 1) // 255) %}INC LR13 255 ;;{% endfor %}{% if (rows - 1) % 255 %}INC LR13 {{ (rows - 1) % 255 }} ;;{% endif %} LD.MULT R0 LR6 {{ cr.tmp }} ;;
-transpose_lane_{{ chunk }}:
-MULT.EE LR4 CR1 0 LR14 {{ full }} {{ cr.qf_weight }}.L ; AGG.SUM.FIRST LR14 {{ cr.transpose_ds }}.L ; INC LR6 {{ k }} ; INC LR8 1 ; LD.MULT R0 LR6 {{ cr.tmp }} ;;
-ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.transpose_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ; BLT.S LR8 LR13 transpose_lane_{{ chunk }} ;;
+SET LR8 CR0 ; SET LR13 CR0 ;; DEC LR8 1 ; INC LR13 {{ [64, rows - group * 64] | min - 2 }} ; LD.MULT R0 LR6 {{ cr.tmp }} ;;
+transpose_lane_{{ chunk }}_{{ group }}:
+MULT.EE LR4 CR1 0 LR14 {{ full }} {{ cr.qf_weight }}.L ; AGG.SUM.FIRST LR8 {{ cr.transpose_ds }}.L ; INC LR6 {{ k }} ; INC LR8 1 ; LD.MULT R0 LR6 {{ cr.tmp }} ; BLT.S LR8 LR13 transpose_lane_{{ chunk }}_{{ group }} ;;
+MULT.EE LR4 CR1 0 LR14 {{ full }} {{ cr.qf_weight }}.L ; AGG.SUM.FIRST LR8 {{ cr.transpose_ds }}.L ; INC LR8 1 ;;
+ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.transpose_ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ;;
+{% endfor %}
 INC LR4 1 ; BLT.S LR4 LR11 transpose_channel_{{ chunk }} ;;
 {% endif %}
 {% endfor %}
