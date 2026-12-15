@@ -61,9 +61,9 @@ max = 640
 default = 160
 [derived]
 ctot = "(in0_d3 + (-in0_d3) % 256) / 128"
-ctot_out = "(out0_d3 * 64 + 127) // 128"
-in_rows = "in0_d0 * ((in0_d1 + 63) // 64) * in0_d2 * ((in0_d3 * 64 + 127) // 128)"
-out_rows = "out0_d0 * ((out0_d1 + 63) // 64) * out0_d2 * ctot_out"
+ctot_out = "(out0_d3 * 32 + 127) // 128"
+in_rows = "in0_d0 * ((in0_d1 + 31) // 32) * in0_d2 * ((in0_d3 * 32 + 127) // 128)"
+out_rows = "out0_d0 * ((out0_d1 + 31) // 32) * out0_d2 * ctot_out"
 full = "ds(128)"
 active_full = "halves(full, full)"
 floor_scalar = "constant(128, 127, 1, 1)"

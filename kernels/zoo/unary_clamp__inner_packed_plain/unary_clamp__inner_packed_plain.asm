@@ -23,13 +23,13 @@
 {% for i in range(1, 5) %}
     INC LR0 1 ; LD.LUT {{ i }} {{ cr.lut_exp2 }} LR0 ;;
 {% endfor %}
-    SET LR0 CR0 ;;
+    SET LR0 CR0 ; DEC LR12 1 ;;
     MULT.EE LR0 CR0 0 LR0 {{ cr.active_full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE exp2 {{ cr.active_full }}.L {{ cr.qf_in0 }}.L {{ cr.work }} LR0 ;;
     LD.MULT R1 LR0 {{ cr.work }} ; SET LR2 CR0 ; SET LR3 CR0 ; DEC LR5 1 ;;
     LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR10 ;;
-    SET LR6 CR0 ; SET LR7 CR0 ; DEC LR12 1 ;;
+    SET LR6 CR0 ; SET LR7 CR0 ;;
 c_loop:
-{% if in0_d1 < 64 %}
+{% if in0_d1 < 32 %}
     BLT.S LR7 LR14 full_row ;;
 {% if (in0_d1 * in0_d3) % 128 %}
     BLT.S LR7 LR9 tail_row ;;
@@ -44,7 +44,7 @@ tail_row:
 full_row:
 {% endif %}
     {{ compute(cr.active_full ~ '.L') }}
-{% if in0_d1 < 64 %}
+{% if in0_d1 < 32 %}
 next_row:
     INC LR7 1 ;;
     BLT.S LR7 LR13 row_counted ;;
