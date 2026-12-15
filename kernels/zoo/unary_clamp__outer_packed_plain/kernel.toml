@@ -62,12 +62,12 @@ default = 160
 [derived]
 ctot = "(in0_d3 + (-in0_d3) % 256) / 128"
 ctot_out = "(out0_d3 * 32 + 127) // 128"
-in_rows = "in0_d0 * in0_d3 * ((in0_d2 + 3) // 4) * ((in0_d1 * 4 + 127) // 128)"
-out_rows = "out0_d0 * out0_d3 * ((out0_d2 + 3) // 4) * ((out0_d1 * 4 + 127) // 128)"
+in_rows = "in0_d0 * in0_d3 * ((in0_d2 + 7) // 8) * ((in0_d1 * 8 + 127) // 128)"
+out_rows = "out0_d0 * out0_d3 * ((out0_d2 + 7) // 8) * ((out0_d1 * 8 + 127) // 128)"
 full = "ds(128)"
-active_full = "halves(full, full)"
-valid = "halves(ds(min(128, in0_d1 * 4)), ds(min(128, in0_d1 * ((in0_d2 - 1) % 4 + 1))))"
-rowlast = "((in0_d2 + 3) // 4) * ((in0_d1 * 4 + 127) // 128) - 1"
+active_full = "halves(full, ds(0))"
+valid = "halves(ds(min(128, in0_d1 * 8)), ds((in0_d1 * ((in0_d2 - 1) % 8 + 1) - 1) % 128 + 1))"
+rowlast = "((in0_d2 + 7) // 8) * ((in0_d1 * 8 + 127) // 128) - 1"
 packed_valid = "halves(ds(128), ds((min(in0_d1, 64) * in0_d3 - 1) % 128 + 1))"
 group_last = "(in0_d3 * 64 + 127) // 128 - 1"
 floor_scalar = "constant(128, 127, 1, 1)"
@@ -87,7 +87,7 @@ jump_b = "(in0_d2 - 1) * ((out0_d1 + 63) // 64) * ctot_out + ctot - out0_d3 // 1
 d2lim = "in_rows"
 d0lim = "ctot_out"
 d1lim = "in0_d1 * in0_d3 // 128"
-validrows = "(min(in0_d1, 64) * in0_d3 + 127) // 128 - 1"
+validrows = "((in0_d2 + 7) // 8 - 1) * ((in0_d1 * 8 + 127) // 128) + (in0_d1 * ((in0_d2 - 1) % 8 + 1) + 127) // 128 - 1"
 [inputs.in0]
 shape = ["in_rows", 128]
 range = [-7.0, 7.0]
