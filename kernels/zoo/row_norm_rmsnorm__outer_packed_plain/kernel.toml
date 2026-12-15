@@ -63,7 +63,7 @@ final_scale = "constant(0, 207, 1, 1)"
 down_scale = "constant(0, 87, 1, 1)"
 scratch_qf = "halves(qf(1, 1, 8), qf(1, 1, 8))"
 [inputs.in0]
-shape = ["in0_d0 * ((in0_d2 + 1) // 2) * ((2 * in0_d1 + 127) // 128)", 128]
+shape = ["((in0_d0 * 32 + 127) // 128) * in0_d1 * ((in0_d2 + 31) // 32)", 128]
 [inputs.weight]
 shape = ["2 * K", 128]
 [inputs.scale]

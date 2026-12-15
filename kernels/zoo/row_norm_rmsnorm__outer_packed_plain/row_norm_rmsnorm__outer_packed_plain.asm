@@ -214,7 +214,7 @@ MULT.VE LR0 CR1 0 LR0 {{ full }} {{ s }} ; ACC.SUB ; ADD LR8 LR8 LR15 ; ACTIVATE
 LD.MULT R0 LR8 {{ cr.tmp }} ;;
 MULT.VE LR0 CR1 0 LR0 {{ full }} {{ s }} ; ACC.SUB ; ADD LR8 LR8 LR15 ; ACTIVATE.QUANTIZE identity {{ full }} {{ s }} {{ cr.tmp }} LR8 ;;
 {% for b in range(5) %}{{ bias_step() }}
-{% endfor %}SET LR14 CR0 ;;
+{% endfor %}
 {% for b in range(16) %}{{ bias_step() }}{{ bias_up() }}{{ bias_up() }}{{ bias_up() }}{% endfor %}
 SET LR14 CR0 ; LD.MULT R0 LR14 {{ cr.epsilon }} ;;
 MULT.VE LR0 {{ cr.down_scale }} 0 LR0 {{ full }} {{ s }} ; ACC.ADD.FIRST ;;
