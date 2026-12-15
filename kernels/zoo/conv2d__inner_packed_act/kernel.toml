@@ -1,0 +1,140 @@
+[kernel]
+op = "conv2d_builtin"
+formats = ["e1", "e2", "e3"]
+
+[params.act_out0]
+type = "str"
+choices = ["relu"]
+default = "relu"
+[params.bias]
+type = "bool"
+default = true
+[params.cin]
+type = "int"
+min = 1
+max = 512
+default = 128
+[params.cout]
+type = "int"
+min = 1
+max = 512
+default = 128
+[params.groups]
+type = "int"
+min = 1
+max = 512
+default = 1
+[params.h]
+type = "int"
+min = 1
+max = 512
+default = 28
+[params.w]
+type = "int"
+min = 1
+max = 512
+default = 28
+[params.kh]
+type = "int"
+min = 1
+max = 7
+default = 3
+[params.kw]
+type = "int"
+min = 1
+max = 7
+default = 3
+[params.padding]
+type = "int"
+min = 0
+max = 3
+default = 1
+[params.stride]
+type = "int"
+choices = [1, 2]
+default = 2
+[params.in0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 512
+default = 128
+[params.in0_d2]
+type = "int"
+min = 1
+max = 512
+default = 28
+[params.in0_d3]
+type = "int"
+min = 1
+max = 512
+default = 28
+[params.out0_d0]
+type = "int"
+choices = [1]
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 512
+default = 128
+[params.out0_d2]
+type = "int"
+min = 1
+max = 512
+default = 14
+[params.out0_d3]
+type = "int"
+min = 1
+max = 512
+default = 14
+
+[derived]
+ip = "ceil(9 * in0_d3 / 128) + 4"
+op = "ceil(cout / 128)"
+ciend = "2 + 2 * kw * kh * cin"
+full = "halves(ds(128), ds(cout - 128 * (op - 1)))"
+bounds = "halves(in0_d3, in0_d2)"
+ends = "halves(out0_d3 * stride - padding, out0_d2 * stride)"
+pitch = "halves(ip, ip * ceil(in0_d2 / 9))"
+tapstep = "halves(2 * cin, 2 * cin * kh)"
+last_ic = "cin - 1"
+last_weight = "op * ciend - 1"
+
+[inputs.in0]
+shape = ["cin", "ceil(in0_d2 / 9)", "ceil(9 * in0_d3 / 128) + 4", 128]
+range = [-1, 1]
+[inputs.weights]
+shape = ["op", "ciend", 128]
+range = [-1, 1]
+[outputs.out0]
+shape = ["out0_d2", "out0_d3", "op", 128]
+[abi]
+in0 = "CR2"
+weights = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_out0 = "CR6"
+full = "CR7"
+bounds = "CR9"
+pitch = "CR10"
+last_ic = "CR11"
+last_weight = "CR12"
+ends = "CR13"
+tapstep = "CR14"
+
+[cases.default]
+cin = 4
+cout = 4
+groups = 2
+h = 7
+w = 130
+in0_d1 = 4
+in0_d2 = 7
+in0_d3 = 130
+out0_d1 = 4
+out0_d2 = 4
+out0_d3 = 65
