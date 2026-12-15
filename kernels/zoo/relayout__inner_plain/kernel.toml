@@ -37,17 +37,21 @@ min = 1
 max = 65535
 default = 192
 [derived]
-chunks = "ceil(in0_d2 / 128)"
-plane = "in0_d0 * chunks"
-rows = "in0_d1"
+chunks = "max(0, in0_d2 // 128 - 1)"
+plane = "in0_d1 * chunks"
+rows = "in0_d1 - 1"
 outer = "in0_d0"
 full = "ds(128)"
-tail = "ds((in0_d2 - 1) % 128 + 1)"
+tail = "ds(32)"
+indices0 = "50462976"
+indices1 = "117835012"
+one = "ds(1)"
+last = "ds((in0_d2 - 1) % 32 + 1)"
 [inputs.in0]
-shape = ["in0_d1", "in0_d0", "ceil(in0_d2 / 128) * 128"]
+shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
+shape = ["out0_d1", "ceil(out0_d2 / 32)", "ceil(out0_d0 * 32 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -57,6 +61,10 @@ plane = "CR6"
 chunks = "CR7"
 rows = "CR9"
 outer = "CR10"
+indices0 = "CR11"
+indices1 = "CR12"
+one = "CR8"
+last = "CR15"
 full = "CR13"
 tail = "CR14"
 [cases.default]
