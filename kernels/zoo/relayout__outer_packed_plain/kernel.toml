@@ -1,66 +1,85 @@
 [kernel]
 op = "relayout"
 formats = ["e2"]
+
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 932352
+default = 3072
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65535
+max = 4
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65535
-default = 1214
+max = 1829
+default = 512
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65535
-default = 768
+max = 1024
+default = 2
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 3
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65535
+max = 4
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65535
-default = 1214
+max = 1829
+default = 512
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65535
-default = 768
+max = 1024
+default = 2
+[params.out0_d3]
+type = "int"
+min = 1
+max = 128
+default = 3
+
 [derived]
-rows = "in0_d1 * ceil(in0_d2 / 32) * ceil(in0_d0 * 32 / 128)"
-outrows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
+rows = "in0_d0 * in0_d1 * in0_d2"
+outrows = "out0_d0 * out0_d1 * out0_d2"
 one = "ds(1)"
+zero = "ds(0)"
 full = "ds(128)"
-tail = "ds((in0_d2 - 1) % 128 + 1)"
-height = "in0_d1 - 1"
-channels = "in0_d0 - 1"
-step = "ceil(in0_d2 / 32) * ceil(in0_d0 * 32 / 128)"
-chunks = "max(0, in0_d2 // 128 - 1)"
+tail = "ds(out0_d3)"
+
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
 shape = ["outrows", 128]
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-one = "CR6"
-full = "CR7"
-tail = "CR8"
-height = "CR9"
-channels = "CR10"
-step = "CR11"
-chunks = "LR13"
+tail = "CR6"
+full = "CR8"
+zero = "CR9"
+one = "CR10"
+outrows = "LR14"
+
 [cases.default]
+numel = 3072
+in0_d0 = 1
+in0_d1 = 512
+in0_d2 = 2
+in0_d3 = 3
+out0_d0 = 1
+out0_d1 = 512
+out0_d2 = 2
+out0_d3 = 3

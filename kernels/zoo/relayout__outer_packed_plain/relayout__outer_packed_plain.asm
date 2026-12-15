@@ -1,31 +1,23 @@
-{# Gather the packed width slots into the output lane order. #}
-{% macro chunk(n, ds, label) %}
-    SET LR5 CR0 ;;
-{% for g in range((n + 31) // 32) %}
-    SET LR4 LR10 ; LD.MULT R0 LR3 {{cr.in0}} ;;
-{% for j in range([32, n - g * 32] | min) %}
-    MULT.EE LR4 CR1 0 LR0 {{cr.one}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR5 {{cr.one}}.L ;;
-    INC LR4 {{in0_d0}} ; INC LR5 1 ;;
-{% endfor %}
-    INC LR3 {{(32 * in0_d0 + 127) // 128}} ;;
-{% endfor %}
-    ACTIVATE.QUANTIZE identity {{ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ;;
-    INC LR1 1 ;;
+{# Input row (i0,i1,i2) holds i3 at lanes 0..d3-1; the output row (o0,o1,o2) holds o3 at the same
+   lanes, rows in the same order: each row is copied once, its lanes past d3 stored as zero by the
+   ds half. One runtime loop over all rows. #}
+{% macro number(r,n) %}
+ SET {{r}} CR0 ;;
+ {% if n <= 255 %}
+ {% if n %}INC {{r}} {{n}} ;;{% endif %}
+ {% else %}
+ {% for bit in range(n.bit_length()-1,-1,-1) %}
+ {% if not loop.first %}ADD {{r}} {{r}} {{r}} ;;{% endif %}
+ {% if (n // 2**bit) % 2 %}INC {{r}} 1 ;;{% endif %}
+ {% endfor %}
+ {% endif %}
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ;;
-    SET LR10 CR0 ;;
-channel:
-    SET LR2 CR0 ; SET LR9 CR0 ;;
-height:
-    SET LR3 LR2 ; SET LR8 CR0 ;;
-{% if in0_d2 // 128 %}
-width:
-    {{chunk(128, cr.full, 'full')}}
-    INC LR8 1 ; BLT.S LR8 LR13 width ;;
-{% endif %}
-{% if in0_d2 % 128 %}
-    {{chunk(in0_d2 % 128, cr.tail, 'tail')}}
-{% endif %}
-    ADD LR2 LR2 {{cr.step}} ; INC LR9 1 ; BLT.S LR9 {{cr.height}} height ;;
-    INC LR10 1 ; BLT.S LR10 {{cr.channels}} channel ;;
+    DEC LR1 1 ;;
+{{number('LR9', in0_d0 * in0_d1 * in0_d2)}}
+copy:
+    LD.MULT R0 LR0 {{cr.in0}} ;;
+    MULT.VE LR15 CR1 0 LR15 {{cr.tail}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; INC LR0 1 ;;
+    ACTIVATE.QUANTIZE identity {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ; DEC LR9 1 ;;
+    BNE LR9 CR0 copy ;;
     HALT ;;
