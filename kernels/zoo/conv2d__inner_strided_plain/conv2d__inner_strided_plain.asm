@@ -23,6 +23,7 @@ pixel:
 block:
  {{coeff()}} ;;
  {{digit('VE LR0 CR1', true)}} ;;
+ {{digit('VE LR0 CR1')}} ;;
  {{digit('VE LR0 CR1')}} ; SET LR6 LR15 ; SET LR9 CR0 ;;
  SET LR11 LR5 ;;
  {% if depthwise %}ADD LR6 LR6 LR8 ;;{% endif %}
@@ -45,6 +46,7 @@ block:
  {% for x in range(kw) %}
  LD.MULT R0 LR10 {{cr.in0}} ;;
  {{digit('VV LR0 R0')}} {% if loop.last %}; ADD LR6 LR6 {{cr.row_steps}}.L{% else %}; INC LR10 {{chunks}}{% endif %} ;;
+ {{digit('VV LR0 R0')}} ;;
  {{digit('VV LR0 R0')}} {% if loop.last %}; SET LR10 LR6{% endif %} ;;
  {% endfor %}
  {% endfor %}
@@ -64,6 +66,7 @@ tap_x:
  {% endif %}
  {% if depthwise %}
  LD.MULT R0 LR10 {{cr.in0}} ;;
+ {{digit('VV LR0 R0')}} ;;
  {{digit('VV LR0 R0')}} ;;
  {{digit('VV LR0 R0')}} ;;
  {% elif packed %}
@@ -121,6 +124,7 @@ tap_x:
 load_channel_row:
  LD.MULT R0 LR3 {{cr.in0}} ;;
 channel:
+ {{digit('VE LR0 LR7')}} ;;
  {{digit('VE LR0 LR7')}} ;;
  {{digit('VE LR0 LR7')}} ; INC LR7 1 ; DEC LR14 1 ;;
  BEQ LR14 CR0 next_tap ;;

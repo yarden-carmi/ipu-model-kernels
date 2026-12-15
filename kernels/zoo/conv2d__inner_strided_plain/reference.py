@@ -62,9 +62,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 512, 64, 64], [512, 1, 32768, 512], 0), module.weight, module.bias, [1, 1], [1, 1], [1, 1], 512)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 128, 128], [64, 1, 8192, 64], 0), module.weight, module.bias, [8, 8])
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 512, 64, 64])}
+    return {"out0": _out(op0, [1, 64, 16, 16])}
 # ---- end of the frozen reference ----
 
 
@@ -97,7 +97,11 @@ def fold(module, **params):
     _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exponent - 6)
     high = (raw / step).round().clamp(-63, 63) * step
-    return {'weights': torch.cat((torch.stack((high, raw - high), dim=-2).reshape(-1, 128), raw.new_zeros((1, 128))))}
+    residual = raw - high
+    _, exponent = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exponent - 6)
+    middle = (residual / step).round().clamp(-63, 63) * step
+    return {'weights': torch.cat((torch.stack((high, middle, residual - middle), dim=-2).reshape(-1, 128), raw.new_zeros((1, 128))))}
     if kh == kw == 3 and params['stride'] <= 2 and params['padding'] <= 1:
         if params['stride'] == 1 and params['in0_d3'] <= 128 and params['out0_d3'] <= 128:
             raw = torch.cat((bias[:, None], weight.reshape(co, -1)), dim=1)
