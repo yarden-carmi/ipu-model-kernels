@@ -88,7 +88,7 @@ packed_x:
 {% endmacro %}
 
 {% macro store(mask) %}
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.row_delta if cout == 64 and out0_d2 <= 19 and not dot and not fork else cr.out0 }} LR13 ;;
+ ACTIVATE.QUANTIZE identity {{ mask }} {{ cr.qf_out0 }}.L {{ cr.row_delta }} LR13 ;;
 {% endmacro %}
 
 {# The entire window is in bounds. Walk a row without per-tap branches,
@@ -336,16 +336,50 @@ outer_setup:
  BLT.S LR8 {{ cr.input_hw }}.L oy ;;
  {% else %}
   BLT.S LR2 {{ cr.xend }} ox ;;
-  {% if cout == 64 and out0_d2 <= 19 and not dot and not fork %}
   {{ step('LR1', chunks * stride * (in0_d3 - out0_d3)) }}
   INC LR0 {{ stride }} ;;
-  {% else %}
-  ADD LR1 LR1 {{ cr.row_delta }} ; INC LR0 {{ stride }} ;;
-  {% endif %}
  BLT.S LR0 {{ cr.yend }} oy ;;
  {% endif %}
-  {% if cout == 64 and out0_d2 <= 19 and not dot and not fork %}
-  {% if out0_d3 * 4 <= 128 %}
+  {# Repack pixel-major channel vectors into columns of six height vectors. #}
+  SET LR0 CR0 ; SET LR1 CR0 ; SET LR9 CR0 ;;
+  SET LR12 CR0 ; SET LR14 CR0 ; SET LR8 CR0 ;;
+  SET LR15 CR0 ;;
+  {{ step('LR12', cout) }}
+  {{ step('LR14', out0_d2) }}
+repack_x:
+  SET LR5 CR0 ; SET LR6 CR0 ; SET LR10 CR0 ;;
+repack_group:
+  MULT.EE LR0 CR0 0 LR15 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; SET LR7 CR0 ; SET LR11 CR0 ;;
+  DEC LR7 1 ;;
+repack_channel:
+  ADD LR4 LR9 LR6 ; SET LR3 CR0 ; SET LR8 CR0 ;;
+repack_y:
+  LD.MULT R0 LR4 {{ cr.row_delta }} ;;
+  MULT.EE LR5 CR1 0 LR15 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.tail }}.H ; INC LR7 1 ; INC LR3 1 ;;
+  {{ step('LR4', out0_d3 * ((cout + 127) // 128)) }}
+  BLT.S LR3 LR14 repack_y ;;
+  INC LR5 1 ; INC LR10 1 ; INC LR11 1 ;;
+  INC LR8 128 ;;
+  BLT.S LR5 LR8 repack_no_wrap ;;
+  SET LR5 CR0 ; INC LR6 1 ;;
+repack_no_wrap:
+  SET LR8 CR0 ;;
+  {% if out0_d2 * 6 <= 128 %}
+  BGE.S LR10 LR12 repack_store ;;
+  INC LR8 6 ;;
+  BLT.S LR11 LR8 repack_channel ;;
+repack_store:
+  ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+  INC LR1 1 ;;
+  SET LR8 CR0 ; BLT.S LR10 LR12 repack_group ;;
+  {% endif %}
+  {{ step('LR9', (cout + 127) // 128) }}
+  INC LR0 1 ; SET LR8 CR0 ;;
+  INC LR8 {{ out0_d3 }} ;;
+  BLT.S LR0 LR8 repack_x ;;
+  {# Legacy transpose paths are not used by the packed-height output. #}
+  {% if false %}
+  {% if false %}
   SET LR0 CR0 ; SET LR1 CR0 ; SET LR9 CR0 ;;
   SET LR8 CR0 ; SET LR15 CR0 ; SET LR7 CR0 ;;
   SET LR11 CR0 ;;
