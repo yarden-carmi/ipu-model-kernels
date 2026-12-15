@@ -31,8 +31,8 @@
 {% endmacro %}
 
 {% macro xstep(reg, multiplier=1) %}
-{% for i in range((ib * in0_d2 * multiplier + 254) // 255) %}
-    INC {{reg}} {{[255, ib * in0_d2 * multiplier - 255 * i]|min}} ;;
+{% for i in range((ib * multiplier + 254) // 255) %}
+    INC {{reg}} {{[255, ib * multiplier - 255 * i]|min}} ;;
 {% endfor %}
 {% endmacro %}
 
@@ -54,10 +54,11 @@
 {% for d in range(digits) %}
     MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; ACC.ADD
     ; INC LR9 {{5 - digits if loop.last else 1}}
+    {% if loop.last and ib <= 255 %}; INC LR15 {{ib}}{% endif %}
     {% if not loop.last or (x + 1 < kw and bounded(x + 1) == '0') %}; LD.MULT R0 LR9 {{cr.weights}}{% endif %}
     ;;
 {% endfor %}
-    {{xstep('LR15')}}
+    {% if ib > 255 %}{{xstep('LR15')}}{% endif %}
 {% if bounded(x) == '1' %}
 next_x{{x}}:
 {% endif %}
@@ -168,7 +169,7 @@ zero_{{tag}}:
 {# Pack the channel vectors of one or two pixels into the consumer's rows.
    Scratch is pixel-major, each pixel occupying ob channel blocks. #}
 {% macro output_group(tag, pixels) %}
-{% set nrows = (2 * cout + 127) // 128 + 1 %}
+{% set nrows = (pixels * cout + 127) // 128 %}
 {% set total = pixels * cout %}
 {% for row in range(nrows) %}
 {% set start = row * 128 %}
@@ -257,8 +258,8 @@ pack_{{tag}}_{{row}}_{{j}}:
 {% endfor %}
 {% if padding %}
     DEC LR5 {{padding}} ; DEC LR4 {{padding * ib}} ;;
-{% for i in range((padding * ib * in0_d2 + 254) // 255) %}
-    DEC LR4 {{[255, padding * ib * in0_d2 - 255*i]|min}} ;;
+{% for i in range((padding * ib * in0_d3 + 254) // 255) %}
+    DEC LR4 {{[255, padding * ib * in0_d3 - 255*i]|min}} ;;
 {% endfor %}
 {% endif %}
 row:
@@ -360,20 +361,18 @@ tail:
     SET LR3 LR5 ; SET LR8 LR4 ; SET LR2 LR5 ;;
     {% if padding %}INC LR2 {{padding}} ;;{% endif %}
     SET LR4 CR0 ; SET LR9 CR0 ;;
-    {{number('LR10', ((out0_d3 + 1) // 2) * ((2 * cout + 127) // 128 + 1))}}
+    {{number('LR10', (cout + 127) // 128)}}
     BEQ LR2 CR0 pack_begin ;;
 pack_y_offset:
     ADD LR4 LR4 LR10 ; DEC LR2 1 ; BNE LR2 CR1 pack_y_offset ;;
 pack_begin:
-{% if out0_d3 // 2 %}
-    {{number('LR14', out0_d3 // 2)}}
+    {{number('LR14', out0_d3)}}
 pack_pairs:
-    {{output_group('pair', 2)}}
-    INC LR9 {{2 * ob}} ; DEC LR14 1 ; BNE LR14 CR1 pack_pairs ;;
-{% endif %}
-{% if out0_d3 % 2 %}
-    {{output_group('last', 1)}}
-{% endif %}
+    {{output_group('pair', 1)}}
+{% for i in range((((out0_d2 - 1) * ((cout + 127) // 128)) + 254) // 255) %}
+    INC LR4 {{[255, (out0_d2 - 1) * ((cout + 127) // 128) - 255*i]|min}} ;;
+{% endfor %}
+    INC LR9 {{ob}} ; DEC LR14 1 ; BNE LR14 CR1 pack_pairs ;;
     SET LR5 LR3 ; SET LR4 LR8 ;;
     INC LR5 {{stride}} ; ADD LR4 LR4 {{cr.pitch}}.L ;;
 {% if stride == 2 %}ADD LR4 LR4 {{cr.pitch}}.L ;;{% endif %}
