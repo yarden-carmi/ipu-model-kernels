@@ -40,14 +40,14 @@ default = 50
 chunks = "ceil(n / 128)"
 staged = "base(packed_stage)"
 M = "rows * chunks - 1"
-tiny = "constant(135, 131, 4, 1)"
+tiny = "constant(0, 0, 1, 0)"
 full = "ds(128) + ds(1) * 65536"
 tail = "ds(n - (chunks - 1) * 128)"
-scratch_qf = "72 + 296 * 65536"
-zero_ds = "ds(out0_d2 - (ceil(out0_d2 / 128) - 1) * 128)"
+scratch_qf = "56 + 88 * 65536"
+zero_ds = "ds(min(128, out0_d3 * min(2, out0_d2, max(1, 128 // out0_d3)))) + 344 * 65536"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d3 / min(2, max(1, 128 // in0_d2))) * ceil(in0_d2 * min(2, max(1, 128 // in0_d2)) / 128)", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d3 / min(4, max(1, 128 // in0_d2))) * ceil(in0_d2 * min(4, max(1, 128 // in0_d2)) / 128)", 128]
 range = [-2, 2]
 [inputs.lut_exp2]
 shape = [5, 128]
