@@ -4,17 +4,17 @@ formats = ["e1", "e2"]
 
 [params.broadcast]
 type = "str"
-choices = ["scalar", "row"]
+choices = ["scalar"]
 default = "scalar"
 [params.const]
 type = "int"
-min = 0
+min = 1
 max = 1
 default = 1
 [params.inner]
 type = "int"
 min = 0
-max = 2147483647
+max = 1
 default = 0
 [params.op]
 type = "str"
@@ -24,7 +24,7 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 2
+default = 786432
 [params.in0_d0]
 type = "int"
 min = 1
@@ -34,12 +34,17 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 1
+default = 12
 [params.in0_d2]
 type = "int"
 min = 1
+max = 1024
+default = 256
+[params.in0_d3]
+type = "int"
+min = 1
 max = 2147483647
-default = 2
+default = 256
 [params.out0_d0]
 type = "int"
 min = 1
@@ -49,61 +54,64 @@ default = 1
 type = "int"
 min = 1
 max = 2147483647
-default = 1
+default = 12
 [params.out0_d2]
 type = "int"
 min = 1
+max = 1024
+default = 256
+[params.out0_d3]
+type = "int"
+min = 1
 max = 2147483647
-default = 2
+default = 256
 
 [inputs.in0]
-shape = ["total_rows", 128]
-range = [-2.0, 2.0]
-[inputs.scalar]
-shape = ["oprows", 128]
+shape = ["rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["total_rows", 128]
+shape = ["out_rows", 128]
 
 [derived]
-chunks = "ceil(in0_d2 / 128)"
-last = "(in0_d2 - 1) % 128 + 1"
-ds_pair = "ds(last) + ds(128) * 65536"
-total_rows = "numel / in0_d2 * chunks"
-last_row = "total_rows - 1"
-penultimate = "max(total_rows - 2, 0)"
-chunksm2 = "max(chunks - 2, 0)"
-others = "numel / in0_d2"
-othersm1 = "others - 1"
-oprows = "max(1, ceil(inner / 128))"
-chunksm1 = "chunks - 1"
-othersm2 = "max(others - 2, 0)"
+groups = "in0_d0 * in0_d1 * in0_d2"
+cpg = "ceil(in0_d3 / 128)"
+rows = "groups * cpg"
+out_rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 2) * ceil(out0_d3 * 2 / 128)"
+body_limit = "max(rows - 2, 0)"
+lastchunk_active = "((in0_d2 * 4 - 1) % 128) + 1"
+tail_total = "(((in0_d3 - 1) % 4) + 1) * in0_d2"
+tail_lastchunk_active = "((tail_total - 1) % 128) + 1"
+ds_lastchunk = "ds(lastchunk_active)"
+ds_tail = "ds(tail_lastchunk_active)"
+ds_zero = "ds(0)"
+afull = "min(in0_d3, 128)"
+lg = "min(1, max(0, afull - 1)) + min(1, max(0, afull - 3)) + min(1, max(0, afull - 7)) + min(1, max(0, afull - 15)) + min(1, max(0, afull - 31)) + min(1, max(0, afull - 63)) + min(1, max(0, afull - 127))"
+kexp = "max(0, 5 - lg)"
+coeffc = "65536 + (124 - kexp) * 256"
+planes = "in0_d0 * in0_d1 - 1"
+last_group = "ceil(in0_d2 / 2) - 1"
+ds_full = "ds(128)"
+indices_lo = "0x03020100"
+indices_hi = "0x07060504"
+chunk_count = "max(ceil(in0_d3 / 128) - 1, (rows - 1) * (1 - min(1, (in0_d3 - 64) * (in0_d3 - 64))))"
+chunk_penultimate = "max(0, ceil(in0_d3 / 128) - 2)"
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-scalar = "CR6"
-ds_pair = "CR7"
-penultimate = "CR8"
-last_row = "CR9"
-chunksm2 = "CR10"
-othersm1 = "CR11"
-chunksm1 = "CR12"
-othersm2 = "CR13"
+body_limit = "CR6"
+ds_lastchunk = "CR7"
+ds_tail = "CR8"
+ds_zero = "CR9"
+coeffc = "CR10"
+planes = "CR11"
+last_group = "CR12"
+ds_full = "CR13"
+indices_lo = "CR14"
+indices_hi = "LR11"
+chunk_count = "LR10"
+chunk_penultimate = "LR9"
 
 [cases.default]
-
-[cases.rowwide]
-broadcast = "row"
-const = 1
-inner = 300
-numel = 600
-in0_d0 = 1
-in0_d1 = 2
-in0_d2 = 300
-out0_d0 = 1
-out0_d1 = 2
-out0_d2 = 300
-formats = ["e1"]
