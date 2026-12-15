@@ -88,7 +88,7 @@ packed_x:
 {% endmacro %}
 
 {% macro store(mask) %}
- ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ mask }} {{ cr.qf_out0 }}.L {{ cr.row_delta if cout == 64 and out0_d2 <= 19 and not dot and not fork else cr.out0 }} LR13 ;;
 {% endmacro %}
 
 {# The entire window is in bounds. Walk a row without per-tap branches,
@@ -175,8 +175,11 @@ outer_setup:
  {% if dot %}
  INC LR10 128 ; INC LR12 {{ cout - 1 }} ;;
  {% endif %}
+ {% if cout == 64 and out0_d2 <= 19 and not dot and not fork %}
+ SET LR12 CR0 ;;
+ {% endif %}
  {{ step('LR0', -padding) }}
- {{ step('LR1', -padding * (in0_d3 + 1) * chunks) }}
+  {{ step('LR1', -padding * (in0_d3 + 1) * chunks) }}
  oy:
  SET LR2 CR0 ;;
  {{ step('LR2', -padding) }}
@@ -302,7 +305,7 @@ outer_setup:
  {% if chunks == 1 %}
  INC LR5 1 ; ADD LR14 LR14 {{ cr.input_hw }}.H ; BLT.S LR5 {{ cr.kernel_last }}.H ky ;;
  {% else %}
- {{ step('LR14', in0_d3 * chunks) }}
+  {{ step('LR14', in0_d3 * chunks) }}
  INC LR5 1 ; BLT.S LR5 {{ cr.kernel_last }}.H ky ;;
   {% endif %}
   {% endif %}
@@ -323,8 +326,9 @@ outer_setup:
  INC LR13 1 ; B block ;;
  {% endif %}
  advance:
- {% if stride * chunks > 255 %}{{ step('LR1', stride * chunks - 255) }}{% endif %}
- INC LR1 {{ [stride * chunks, 255] | min }} ; INC LR2 {{ stride }} ;;
+  {% set xstep = stride * chunks %}
+  {% if xstep > 255 %}{{ step('LR1', xstep - 255) }}{% endif %}
+  INC LR1 {{ [xstep, 255] | min }} ; INC LR2 {{ stride }} ;;
  {% if fork %}
   BLT.S LR2 {{ cr.xend }} ox ;;
   INC LR0 1 ;;
@@ -332,8 +336,41 @@ outer_setup:
  BLT.S LR8 {{ cr.input_hw }}.L oy ;;
  {% else %}
   BLT.S LR2 {{ cr.xend }} ox ;;
- ADD LR1 LR1 {{ cr.row_delta }} ; INC LR0 {{ stride }} ;;
+  {% if cout == 64 and out0_d2 <= 19 and not dot and not fork %}
+  {{ step('LR1', chunks * stride * (in0_d3 - out0_d3)) }}
+  INC LR0 {{ stride }} ;;
+  {% else %}
+  ADD LR1 LR1 {{ cr.row_delta }} ; INC LR0 {{ stride }} ;;
+  {% endif %}
  BLT.S LR0 {{ cr.yend }} oy ;;
+ {% endif %}
+ {% if cout == 64 and out0_d2 <= 19 and not dot and not fork %}
+ SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+ SET LR3 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
+ INC LR6 {{ out0_d2 }} ; INC LR7 {{ out0_d3 }} ;;
+pack_x_out:
+ SET LR4 LR0 ; SET LR5 CR0 ;;
+pack_y_out:
+ LD.MULT.CYCLIC LR4 {{ cr.row_delta }} LR3 ;;
+ MULT.RC.VE LR3 CR1 0 LR3 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.STRIDE 64 off on LR3 ; INC LR5 1 ;;
+ {{ step('LR4', out0_d3) }}
+ {% if out0_d2 % 2 %}
+ BGE.S LR5 LR6 pack_last_out ;;
+ {% endif %}
+ LD.MULT.CYCLIC LR4 {{ cr.row_delta }} LR3 ;;
+ INC LR2 2 ;;
+ MULT.RC.VE LR3 CR1 0 LR3 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.STRIDE 64 off on LR2 ; INC LR5 1 ;;
+ {{ step('LR4', out0_d3) }}
+ SET LR2 CR0 ;;
+ ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+ INC LR1 1 ; BLT.S LR5 LR6 pack_y_out ;;
+ {% if out0_d2 % 2 %}B pack_next_x ;;
+pack_last_out:
+ ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+ INC LR1 1 ;;
+pack_next_x:{% endif %}
+ INC LR0 1 ;;
+ BLT.S LR0 LR7 pack_x_out ;;
  {% endif %}
  HALT ;;
  {% if padding %}
