@@ -73,4 +73,5 @@ def reference(module, *ins, _round=None, **params):
 def fold(module, **params):
     w = module.dynamic_alpha_fn.transpose(0, 1)
     w = torch.nn.functional.pad(w, (0, (-w.shape[-1]) % 128)).reshape(-1, 128)
-    return {"w": w, "guard": torch.tensor([-3., -1.])[:, None].expand(-1, 128)}
+    offsets = [(i - 3.5) / 256 for i in range(8)]
+    return {"w": torch.cat((2*w, -2*w)), "guard": torch.tensor([0.5, -0.5, *offsets, 1/8])[:, None].expand(-1, 128)}
