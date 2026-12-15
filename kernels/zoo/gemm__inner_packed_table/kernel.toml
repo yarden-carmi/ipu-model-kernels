@@ -3,8 +3,8 @@ op = "gemm_table"
 formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
-choices = ["silu", "hardswish", "hardsigmoid", "gelu", "gelu_tanh"]
-default = "silu"
+choices = ["hardsigmoid", "hardswish", "silu", "gelu", "gelu_tanh"]
+default = "gelu"
 [params.bias]
 type = "bool"
 default = true
@@ -36,7 +36,12 @@ default = 32
 [params.in0_d2]
 type = "int"
 min = 1
-max = 4096
+max = 65535
+default = 1
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65535
 default = 1
 [params.out0_d0]
 type = "int"
@@ -51,16 +56,22 @@ default = 120
 [params.out0_d2]
 type = "int"
 min = 1
-max = 4096
+max = 65535
+default = 1
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65535
 default = 1
 [derived]
 tiles = "ceil(n / 128)"
 tail = "halves(ds(128), ds((n - 1) % 128 + 1))"
+empty = "ds(0)"
 fine = "qf(1, 1, 8)"
-ipack = "128"
-irows = "1"
+ipack = "9"
+irows = "ceil((in0_d3 * 9) / 512) * 4"
 [inputs.in0]
-shape = ["in0_d0 * ceil(in0_d1 / 256) * ceil(256 * in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / ipack) * irows", 128]
 range = [-2, 2]
 [inputs.w]
 shape = ["tiles * 2 * (k + 1) + 1", 128]
@@ -74,7 +85,7 @@ range = [-16, 0]
 [scratch.tmp]
 shape = [32, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -83,8 +94,9 @@ lut = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
 tail = "CR12"
+empty = "CR13"
 tiles = "CR14"
 neg = "CR9"
-tmp = "CR5"
-fine = "CR15"
+tmp = "CR10"
+fine = "CR11"
 [cases.default]
