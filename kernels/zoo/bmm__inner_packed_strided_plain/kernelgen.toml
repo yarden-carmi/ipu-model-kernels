@@ -1,23 +1,20 @@
 chain = ["bmm"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
+
 [layout.in0]
 lanes = 4
 rows = [0, 1, 2, 3]
-pack = 64
+pack = "max(1, 128 // d4)"
 [view.in0]
 kind = "merge"
+
 [layout.in1]
 lanes = 3
 rows = [0, 1, 2]
 [view.in1]
 kind = "other"
+
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-[format.in0]
-format = "e4"
-[format.in1]
-format = "e4"
-[format.out0]
-format = "e4"
