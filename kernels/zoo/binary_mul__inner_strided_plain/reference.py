@@ -62,11 +62,15 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.mul.Tensor(_v(ins[0], [1, 9, 1, 32], [576, 64, 64, 2], 0), _v(ins[1], [1, 1, 1, 32], [32, 32, 32, 1], 0))
+    r0 = aten.mul.Tensor(_v(ins[0], [1, 3, 1, 32], [192, 64, 64, 2], 1), _v(ins[1], [1, 1, 1, 32], [32, 32, 32, 1], 0))
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 9, 1, 32])}
+    op0 = r_(op0, "s0")  # stored
+    r0 = aten.sub.Tensor(_v(ins[2], [1, 3, 1, 32], [96, 32, 32, 1], 0), _v(op0, [1, 3, 1, 32], [96, 32, 32, 1], 0))
+    op1 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op1, [1, 3, 1, 32])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    """No constants."""
     return {}
