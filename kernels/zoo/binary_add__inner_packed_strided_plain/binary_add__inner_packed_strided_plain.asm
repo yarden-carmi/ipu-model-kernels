@@ -32,7 +32,7 @@ full_row:
 item_done:
     INC LR8 1 ; INC LR6 1 ;;
     BLT.S LR8 LR15 next_item ;;
-{% if (1024 - out0_d1 % 1024) % 1024 %}
+{% if (16 - out0_d1 % 16) % 16 %}
     SET LR3 CR0 ;;
     MULT.VE LR0 CR0 0 LR3 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;;
 zero_padding:
