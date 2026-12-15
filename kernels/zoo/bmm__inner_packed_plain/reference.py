@@ -62,11 +62,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.matmul.default(_v(ins[0], [1, 8, 64, 64], [32768, 4096, 64, 1], 0), _v(ins[1], [1, 8, 64, 64], [32768, 4096, 64, 1], 0))
+    r0 = aten.matmul.default(_v(ins[0], [1, 6, 1, 128], [768, 128, 128, 1], 0), _v(ins[1], [1, 6, 128, 1024], [786432, 131072, 1, 128], 0))
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.contiguous.default(_v(op0, [1, 64, 8, 64], [32768, 64, 4096, 1], 0))
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 8, 64])}
+    return {"out0": _out(op0, [1, 6, 1, 1024])}
 # ---- end of the frozen reference ----
 
 
