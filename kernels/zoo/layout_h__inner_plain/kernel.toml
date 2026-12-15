@@ -1,0 +1,78 @@
+[kernel]
+op = "layout_h"
+formats = ["e1"]
+
+[params.channels]
+type = "int"
+min = 1
+max = 2147483647
+default = 64
+[params.hout]
+type = "int"
+min = 1
+max = 2147483647
+default = 148
+[params.wout]
+type = "int"
+min = 1
+max = 2147483647
+default = 196
+[params.in0_d0]
+type = "int"
+min = 1
+max = 2147483647
+default = 1856512
+[params.out0_d0]
+type = "int"
+min = 1
+max = 2147483647
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 2147483647
+default = 64
+[params.out0_d2]
+type = "int"
+min = 1
+max = 2147483647
+default = 148
+[params.out0_d3]
+type = "int"
+min = 1
+max = 2147483647
+default = 196
+
+[derived]
+full = "ds(128)"
+rows = "ceil(in0_d0 / 128)"
+tail = "halves(ds((wout - 1) % 128 + 1), ds(1))"
+hrow = "hout // 128"
+hlane = "hout % 128"
+crow = "(hout * wout) // 128"
+clane = "(hout * wout) % 128"
+lanes = "128"
+
+[inputs.in0]
+shape = ["ceil(in0_d0 / 128)", 128]
+range = [-1.0, 1.0]
+[outputs.out0]
+shape = ["out0_d0 * out0_d2 * out0_d1 * ceil(out0_d3 / 256) * 2", 128]
+
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+full = "CR6"
+tail = "CR7"
+wout = "CR8"
+hout = "CR9"
+channels = "CR10"
+hrow = "CR11"
+hlane = "CR12"
+crow = "CR13"
+clane = "CR14"
+lanes = "CR15"
+
+[cases.default]
