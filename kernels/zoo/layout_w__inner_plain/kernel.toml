@@ -1,0 +1,64 @@
+[kernel]
+op = "layout_w"
+formats = ["e1"]
+[params.channels]
+type = "int"
+min = 1
+max = 65536
+default = 64
+[params.hin]
+type = "int"
+min = 1
+max = 65536
+default = 74
+[params.wout]
+type = "int"
+min = 1
+max = 65536
+default = 196
+[params.in0_d0]
+type = "int"
+min = 1
+max = 2147483647
+default = 928256
+[params.out0_d0]
+type = "int"
+min = 1
+max = 2147483647
+default = 12544
+[params.out0_d1]
+type = "int"
+min = 1
+max = 65536
+default = 74
+[derived]
+step = "wout // 128"
+rem = "wout % 128"
+limit = "out0_d0"
+height = "hin - 1"
+one = "ds(1)"
+tail = "ds(min(128, hin))"
+tail2 = "ds(max(1, (hin - 1) % 128 + 1))"
+channelstep = "(hin * wout) // 128"
+channelrem = "(hin * wout) % 128"
+[inputs.in0]
+shape = ["in0_d0"]
+range = [-2.0, 2.0]
+[outputs.out0]
+shape = ["out0_d0", "ceil(out0_d1 / 128) * 128"]
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+qf_in0 = "CR4"
+qf_out0 = "CR5"
+step = "CR6"
+rem = "CR7"
+limit = "CR8"
+height = "CR9"
+one = "CR10"
+tail = "CR11"
+tail2 = "CR12"
+channelstep = "CR13"
+channelrem = "CR14"
+wout = "CR15"
+[cases.default]
