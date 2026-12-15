@@ -36,19 +36,19 @@ default = 1
 [params.out0_d2]
 type = "int"
 min = 1
-max = 32
 default = 28
 [params.out0_d3]
 type = "int"
 min = 1
+max = 32
 default = 28
 [derived]
 chunks = "ceil(in0_d1 / 128)"
 ystep = "in0_d3 * chunks"
 full = "ds(128)"
-tail = "ds(4 * out0_d2)"
-groups = "out0_d0 * ceil(out0_d3 / 4)"
-pixels = "4 * out0_d2 - 1"
+tail = "ds(4 * out0_d3)"
+groups = "out0_d0 * ceil(out0_d2 / 4)"
+pixels = "4 * out0_d3 - 1"
 one = "ds(1)"
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * chunks", 128]
@@ -56,7 +56,7 @@ range = [-2, 2]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / 4)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 4)", 128]
 [scratch.tmp]
 shape = [130, 128]
 [abi]

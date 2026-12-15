@@ -9,7 +9,7 @@ group:
     INC LR7 4 ;;
 slot:
     SET LR2 LR8 ; SET LR9 CR0 ;;
-    INC LR9 {{in0_d2}} ;;
+    INC LR9 {{in0_d3}} ;;
 pixel:
     SET LR3 LR2 ; SET LR4 {{cr.chunks}} ; LD.MULT.CYCLIC LR3 {{cr.in0}} LR0 ;;
     MULT.RC.VS LR0 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR6 {{cr.full}}.L ; INC LR3 1 ; DEC LR4 1 {% if in0_d1 > 128 %}; LD.MULT.CYCLIC LR3 {{cr.in0}} LR0{% endif %} ;;
@@ -24,12 +24,11 @@ chunk:
     INC LR1 1 ; ACTIVATE.QUANTIZE rsqrt {{cr.one}}.L {{cr.qf_out0}}.L {{cr.tmp}} LR1 ;;
     SET LR1 CR0 ; LD.MULT R0 LR1 {{cr.tmp}} ;;
     INC LR1 1 ; LD.MULT.CYCLIC LR1 {{cr.tmp}} LR0 ;;
-    MULT.RC.VV LR0 R0 0 LR0 {{cr.full}}.L {{cr.qf_out0}}.L ; ACC.ADD.FIRST ;;
-    SET LR1 LR10 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{cr.full}}.L {{cr.qf_out0}}.L ; ACC.ADD.FIRST ; SET LR1 LR10 ;;
     INC LR1 2 ;;
     ACTIVATE.QUANTIZE identity {{cr.one}}.L {{cr.qf_out0}}.L {{cr.tmp}} LR1 ;;
-    ADD LR2 LR2 {{cr.ystep}} ; INC LR10 1 ; DEC LR9 1 ; BNE LR9 CR1 pixel ;;
-    ADD LR8 LR8 {{cr.chunks}} ; DEC LR7 1 ; BNE LR7 CR1 slot ;;
+    ADD LR2 LR2 {{cr.chunks}} ; INC LR10 1 ; DEC LR9 1 ; BNE LR9 CR1 pixel ;;
+    ADD LR8 LR8 {{cr.ystep}} ; DEC LR7 1 ; BNE LR7 CR1 slot ;;
     SET LR6 CR0 ; SET LR1 CR0 ;;
     DEC LR6 1 ; INC LR1 2 ;;
 gather:
