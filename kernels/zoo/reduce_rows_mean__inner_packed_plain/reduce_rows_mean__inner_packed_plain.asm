@@ -1,45 +1,20 @@
-{% set pack = [in0_d2, 4 + 3 * (7 // in0_d2)] | min %}
-{% set groups = (in0_d2 + pack - 1) // pack %}
-{% set chunks = (pack * in0_d3 + 127) // 128 %}
-{% set last = (((in0_d2 - 1) % pack + 1) * in0_d3 + 127) // 128 %}
-{% macro product(ds, first=false) -%}
- MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ ds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{% if first %}.FIRST{% endif %} LR0 {{ ds }}.L
-{%- endmacro %}
-{% macro group(tag, count, bound, ds, first=false, final=false, repeat=false) %}
- {% if count <= 32 %}
- {% for i in range(count - 1) %}
- {{ product(cr.valid, first and i == 0) }} ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
- {% endfor %}
- {% else %}
- SET LR5 CR0 ;;
- {{ product(cr.valid, first) }} ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
-{{ tag }}_chunk:
- {{ product(cr.valid) }} ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR5 1 ; BLT.S LR5 {{ bound }} {{ tag }}_chunk ;;
- {% endif %}
- {% if final %}
- {{ product(ds, first and count == 1) }} ; ADD LR2 LR2 {{ cr.skip }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ;;
- INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ cr.one }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ;;
- INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ cr.one }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ;;
- INC LR8 1 ; INC LR6 1 ; ACTIVATE.QUANTIZE identity {{ cr.one }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; BLT.S LR6 {{ cr.rowsm1 }} channel ;;
- {% else %}
- {{ product(ds, first and count == 1) }} ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% if repeat %} ; INC LR4 1 ; BLT.S LR4 {{ cr.groups_m3 }} middle{% endif %} ;;
- {% endif %}
-{% endmacro %}
+{% set chunks = (n + 127) // 128 %}
  SET LR0 CR0 ; SET LR2 CR0 ; SET LR6 CR0 ;;
- SET LR8 CR0 ;;
- DEC LR8 1 ;;
+ SET LR7 CR0 ; SET LR8 CR0 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+ DEC LR7 1 ;;
 channel:
- LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR8 1{% if groups > 32 or chunks > 8 %} ; SET LR4 CR0{% endif %} ;;
-{% if groups <= 32 and chunks <= 8 %}
-{% for y in range(groups - 1) %}
- {{ group('row', chunks, cr.chunks_loop, cr.tail4, first=y == 0) }}
+{% if chunks <= 32 %}
+{% for i in range(chunks - 1) %}
+ MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{% if i == 0 %}.FIRST{% endif %} LR7 {{ cr.valid }}.L ; INC LR2 1 {% if i == 0 %}; INC LR7 1{% endif %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
 {% endfor %}
-{% elif groups > 1 %}
- {{ group('first', chunks, cr.chunks_loop, cr.tail4, first=true) }}
- {% if groups > 2 %}
-middle:
- {{ group('mid', chunks, cr.chunks_loop, cr.tail4, repeat=true) }}
- {% endif %}
+{% else %}
+ MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.valid }}.L ; INC LR2 1 ; INC LR7 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; SET LR5 CR0 ;;
+chunk:
+ MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.valid }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR7 {{ cr.valid }}.L ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR5 1 ; BLT.S LR5 {{ cr.chunk_loop }} chunk ;;
 {% endif %}
- {{ group('last', last, cr.last_loop, cr.lastds, first=groups == 1, final=true) }}
- HALT ;;
+ MULT.RC.VE LR0 {{ cr.inv }} 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; AGG.SUM{% if chunks == 1 %}.FIRST{% endif %} LR7 {{ cr.tail }}.L ; ADD LR2 LR2 {{ cr.skip }} ; INC LR6 1 {% if chunks == 1 %}; INC LR7 1{% endif %} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; BLT.S LR6 {{ cr.rowsm1 }} more ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.lastv }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; HALT ;;
+more:
+ BLT.S LR7 {{ cr.lanes }} channel ;;
+ ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.valid }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; SET LR7 CR0 ;;
+ INC LR8 1 ; DEC LR7 1 ; BEQ LR0 CR0 channel ;;

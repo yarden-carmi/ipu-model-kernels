@@ -1,15 +1,14 @@
 chain = ["reduce_rows"]
 chain_in = ["in0"]
 chain_out = ["out0"]
-notes = "Pack each channel's spatial plane into rows for a pairwise lane reduction."
+notes = "Reduce each channel's spatial rows in place, gathering channel means into the output lanes."
 [layout.in0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "min(d2, 4 + 3 * (7 // d2))"
+pack = "d2"
+pad = "(-d2 * d3) % 1024"
 [view.in0]
 kind = "whole"
 [layout.out0]
-lanes = 3
-rows = [0, 1, 2]
-pack = 8
-pad = "(-8 * d3) % 512"
+lanes = 1
+rows = [0, 2, 3]
