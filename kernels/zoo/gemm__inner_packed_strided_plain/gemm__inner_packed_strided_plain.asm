@@ -1,4 +1,20 @@
-{% if m == 1 and in0_d3 == 64 and k % 64 == 0 and n % 128 == 0 %}
+{% if m > 1 and n == 128 and k == 128 and width == 128 and in0_d2 == 2 and in0_d3 == 64 and m % 128 == 0 %}
+    SET LR0 CR0 ; SET LR9 {{ cr.minusone }} ; SET LR8 {{ cr.minusone }} ;;
+    SET LR10 LR12 ; SET LR13 {{ cr.slot }} ;;
+group:
+    SET LR4 {{ cr.minusone }} ; SET LR6 LR15 ; INC LR9 1 ;;
+    SUB LR5 LR9 LR12 ;;
+col:
+    SET LR2 LR8 ; SET LR7 {{ cr.minusone }} ; LD.MULT R1 LR4 {{ cr.w }} ; INC LR4 1 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    MULT.VE LR13 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ;;
+dot:
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR7 {{ cr.full }}.L ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; INC LR7 1 ; BLT.S LR7 {{ cr.lane_end }} dot ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR7 {{ cr.full }}.L ; INC LR7 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; ADD LR5 LR5 LR12 ; DEC LR6 1 ; BNE LR6 CR1 col ;;
+    INC LR8 128 ; DEC LR10 1 ; BNE LR10 CR1 group ;;
+    HALT ;;
+{% elif m == 1 and k % in0_d3 == 0 and width == in0_d3 %}
     SET LR0 CR0 ; SET LR4 {{ cr.minusone }} ; SET LR5 {{ cr.minusone }} ;;
     SET LR6 LR10 ;;
 fast_tile:
@@ -12,7 +28,10 @@ fast_lane:
     MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ; DEC LR9 1 ; BEQ LR9 CR1 fast_end_chunk ;;
     LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ; B fast_chunk ;;
 fast_end_chunk:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; DEC LR6 1 ; BNE LR6 CR1 fast_tile ;;
+    BEQ LR6 CR1 fast_tail ; DEC LR6 1 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; B fast_tile ;;
+fast_tail:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
     HALT ;;
 {% else %}
 {% set f = cr.full ~ '.L' %}

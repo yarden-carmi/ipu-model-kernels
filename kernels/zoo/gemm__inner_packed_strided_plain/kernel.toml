@@ -69,7 +69,8 @@ last = "127"
 slot = "128"
 minusone = "-1"
 tiles = "ceil(n / 128)"
-lane_end = "61"
+groups = "ceil(m / 128)"
+lane_end = "width - 3"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / pack)", 128]
@@ -98,6 +99,7 @@ plane = "LR1"
 weight_rows = "LR14"
 n = "LR15"
 in0_d0 = "LR11"
+groups = "LR12"
 
 [golden]
 tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}
