@@ -93,31 +93,34 @@ max = 512
 default = 14
 
 [derived]
-ip = "ceil(in0_d2 / 128)"
+ip = "ceil(in0_d3 / 128)"
 op = "ceil(cout / 128)"
 ciend = "2 + 2 * kw * kh * cin"
-full = "halves(ds(128), ds(cout - 128 * (op - 1)))"
+full = "halves(ds(128), ds(max(0, min(128, (1 + (cout - 1) % 6) * out0_d2 - 128 * ((6 * out0_d2 - 1) // 128)))))"
 bounds = "halves(in0_d3, in0_d2)"
 ends = "halves(out0_d3 * stride - padding, out0_d2 * stride)"
-pitch = "halves(ip, ip * in0_d3)"
+pitch = "halves(ceil(cin / 128), in0_d3 * ceil(cin / 128))"
 tapstep = "halves(2 * cin, 2 * cin * kh)"
-last_ic = "cin - 1"
-last_weight = "op * ciend - 1"
+last_ic = "halves(cin - 1, ds(1))"
+last_weight = "halves(op * ciend - 1, ds((4 * cout - 1) % 128 + 1))"
+gather_limits = "halves(cout, qf(0, 4, 8))"
+output_dims = "halves(qf_out0, out0_d2)"
 
 [inputs.in0]
-shape = ["cin", "in0_d3", "ip", 128]
+shape = ["in0_d2", "in0_d3", "ceil(cin / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
 shape = ["op", "ciend", 128]
 range = [-1, 1]
 [outputs.out0]
+shape = ["out0_d3", "ceil(cout / 6)", "ceil(6 * out0_d2 / 128)", 128]
+[scratch.tmp]
 shape = ["out0_d2", "out0_d3", "op", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_out0 = "CR6"
 full = "CR7"
 bounds = "CR9"
 pitch = "CR10"
@@ -125,6 +128,9 @@ last_ic = "CR11"
 last_weight = "CR12"
 ends = "CR13"
 tapstep = "CR14"
+tmp = "CR15"
+gather_limits = "CR8"
+output_dims = "CR6"
 
 [cases.default]
 cin = 4
