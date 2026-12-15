@@ -8,12 +8,13 @@
 {% set full_window = dw and in0_d3 >= kw and not short_sweep %}
 {% set clip_y = false %}
 {% set center = clip_y and in0_d3 >= kw and padding > 0 %}
-{% set digits = 3 if short_sweep else 4 %}
+{% set digits = 6 if dw else 4 %}
+{% set record_digits = 6 if dw else 4 %}
 {% macro bounded(x) %}{{ '0' if short_sweep and x >= padding and out0_d3 - 1 + x - padding < in0_d3 else '1' }}{% endmacro %}
 {% set samples = (8 if short_sweep else 64) if act_out0 == 'hardswish' else 16 %}
 {# The pixel-major scratch mixes channels with different magnitudes. Carry
    residuals so that large values in one channel do not erase another. #}
-{% set stage_digits = 6 if dw else 4 %}
+{% set stage_digits = 2 if short_sweep else 6 if dw else 8 %}
 {% macro products(tag, n) %}
     LD.MULT R0 LR15 {{cr.in0}} ; SET LR7 CR0 ; SET LR10 CR0 ;;
     DEC LR7 1 ; INC LR10 {{n - 1}} ; LD.MULT.CYCLIC LR9 {{cr.weights}} LR0 ; INC LR15 1 ;;
@@ -28,8 +29,9 @@ reduce_{{tag}}:
 
 {% macro number(reg, n) %}
     SET {{reg}} CR0 ;;
-{% for i in range((n + 254) // 255) %}
-    INC {{reg}} {{[255, n - 255*i]|min}} ;;
+{% for i in range(n.bit_length() - 1, -1, -1) %}
+    {% if not loop.first %}ADD {{reg}} {{reg}} {{reg}} ;;{% endif %}
+    {% if (n // 2**i) % 2 %}INC {{reg}} 1 ;;{% endif %}
 {% endfor %}
 {% endmacro %}
 
@@ -50,7 +52,7 @@ reduce_{{tag}}:
     LD.MULT.CYCLIC LR15 {{cr.in0}} LR0 ; INC LR14 1 ;;
 {% for d in range(digits) %}
     MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; ACC.ADD
-    ; INC LR9 {{5 - digits if loop.last else 1}}
+    ; INC LR9 {{record_digits + 1 - digits if loop.last else 1}}
     {% if not loop.last or (x + 1 < kw and bounded(x + 1) == '0') %}; LD.MULT R0 LR9 {{cr.weights}}{% endif %}
     {% if loop.last %}; INC LR15 {{ib}}{% endif %} ;;
 {% endfor %}
@@ -84,7 +86,7 @@ advance_x{{x}}:
 {% for d in range(digits) %}
     MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; ACC.ADD
     {% if x != kw - 1 or not loop.last %}; LD.MULT R0 LR9 {{cr.weights}}{% endif %}
-    ; INC LR9 {{5 - digits if loop.last else 1}} {% if loop.last and x != kw - 1 %}; INC LR15 {{ib}}{% endif %}
+    ; INC LR9 {{record_digits + 1 - digits if loop.last else 1}} {% if loop.last and x != kw - 1 %}; INC LR15 {{ib}}{% endif %}
     {% if loop.last and x == kw - 1 %}
     {% if center %}; INC LR13 1 ; ADD LR12 LR12 {{cr.pitch}}.L ; BLT.S LR13 LR7 center_y
     {% else %}; B next_y{% endif %}
@@ -156,12 +158,8 @@ zero_{{tag}}:
 {% endmacro %}
 
 {% macro stage(active) %}
-    ACTIVATE.QUANTIZE identity {{active}} {{iq}} {{cr.tmpout}} LR1 ;;
-{% for i in range(stage_digits - 1) %}
-    LD.MULT R0 LR1 {{cr.tmpout}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.SUB ; INC LR1 1
-    ; ACTIVATE.QUANTIZE identity {{active}} {{iq}} {{cr.tmpout}} LR1 ;;
-{% endfor %}
+    {{activate('direct_' ~ ('full' if active == ds else 'tail'), active)}}
+    ACTIVATE.QUANTIZE identity {{active}} {{oq}} {{cr.out0}} LR1 ;;
 {% if false %}
 {% if short_sweep %}
     // Recover the spill residual directly, without loading a vector of -1s.
@@ -222,7 +220,7 @@ block:
 {% endif %}
 {% for d in range(digits) %}
     MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD{{'.FIRST' if loop.first else ''}}
-    ; INC LR9 {{5 - digits if loop.last else 1}} {% if not loop.last %}; LD.MULT R0 LR9 {{cr.weights}}{% endif %} ;;
+    ; INC LR9 {{record_digits + 1 - digits if loop.last else 1}} {% if not loop.last %}; LD.MULT R0 LR9 {{cr.weights}}{% endif %} ;;
 {% endfor %}
     {{'ADD LR12 LR8 LR3' if dw and not clip_y else 'SET LR12 LR8'}} ; SET LR13 {{'LR2' if clip_y else 'LR5'}} {% if clip_y %}; ADD LR9 LR9 LR10{% endif %} ;;
 {% if center %}
@@ -254,7 +252,7 @@ edge_x:
     B next_y ;;
 skip_y:
 {% if dw %}
-    INC LR9 {{4 * kw}} ;;
+    INC LR9 {{record_digits * kw}} ;;
 {% else %}
 {% for x in range(kw) %}
     ADD LR9 LR9 {{cr.tapstep}}.L ;;
@@ -281,66 +279,17 @@ stage_pixel:
 tail:
 {% endif %}
     {{stage(cr.data_sizes ~ '.H')}}
-{% if short_sweep %}
     INC LR1 1 ; INC LR6 {{stride}} ; INC LR8 {{stride * ib}} ;;
+    {{number('LR10', ob * (out0_d2 - 1))}}
+    ADD LR1 LR1 LR10 ;;
     BLT.S LR6 {{cr.output_dims}}.H pixel ;;
-{% else %}
-    INC LR1 1 ; INC LR6 {{stride}} ; INC LR8 {{stride * ib}} ;;
-    BLT.S LR6 {{cr.output_dims}}.H pixel ;;
-{% endif %}
+    {{number('LR10', ob * out0_d2 * out0_d3 - ob)}}
+    SUB LR1 LR1 LR10 ;;
     INC LR5 {{stride}} ; ADD LR4 LR4 {{cr.pitch}}.L ;;
 {% if stride == 2 %}ADD LR4 LR4 {{cr.pitch}}.L ;;{% endif %}
     BLT.S LR5 {{cr.output_dims}}.L row ;;
-    B transpose_begin ;;
-    # Gather preactivations into channel-local spatial rows before the LUT.
-transpose_begin:
-{% if out0_d2 <= 128 %}
-    SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
-    SET LR8 CR0 ; DEC LR4 1 ;;
-    {{number('LR15', out0_d3 * ob * stage_digits - stage_digits + 1)}}
-transpose_channel:
-    SET LR11 LR3 ;;
-{% set pack = [1, 128 // out0_d2] | max %}
-{% macro transpose_group(tag, count, active) %}
-    SET LR5 CR0 ; SET LR13 CR0 ; SET LR9 CR0 ;;
-    DEC LR5 1 ; INC LR9 {{count - 1}} ;;
-transpose_x_{{tag}}:
-    SET LR6 LR11 ; SET LR14 CR0 ; SET LR7 CR0 ;;
-    INC LR7 {{out0_d2 - 1}} ; LD.MULT R0 LR6 {{cr.tmpout}} ;;
-transpose_y_{{tag}}:
-    MULT.EE LR2 CR1 0 LR0 {{ds}} {{iq}} ; AGG.SUM.FIRST LR5 {{cr.one_ds}}.L
-    ; INC LR5 1 ; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmpout}} ;;
-{% for d in range(stage_digits - 1) %}
-    MULT.EE LR2 CR1 0 LR0 {{ds}} {{iq}} ; AGG.SUM LR5 {{cr.one_ds}}.L
-    {% if loop.last %}; INC LR14 1 ; ADD LR6 LR6 LR15
-    ; LD.MULT R0 LR6 {{cr.tmpout}} ; BLT.S LR14 LR7 transpose_y_{{tag}}
-    {% else %}; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmpout}}{% endif %} ;;
-{% endfor %}
-    INC LR11 {{ob * stage_digits}} ; INC LR13 1 ; BLT.S LR13 LR9 transpose_x_{{tag}} ;;
-    SET LR1 LR11 ; SET LR14 LR10 ;;
-    {{activate('trans_' ~ tag, active)}}
-    SET LR11 LR1 ; SET LR10 LR14 ;;
-    ACTIVATE.QUANTIZE identity {{active}} {{oq}} {{cr.out0}} LR4 ; INC LR4 1 ;;
-{% endmacro %}
-{% if out0_d3 // pack %}
-    {{number('LR10', out0_d3 // pack)}}
-transpose_group_loop:
-    {{transpose_group('full', pack, cr.pitch ~ '.H')}}
-    DEC LR10 1 ;;
-    BNE LR10 CR0 transpose_group_loop ;;
-{% endif %}
-{% if out0_d3 % pack %}
-    {{transpose_group('tail', out0_d3 % pack, cr.tapstep ~ '.H')}}
-{% endif %}
-    INC LR2 1 ; INC LR8 1 ; SET LR7 CR0 ;;
-    INC LR7 128 ;;
-    BLT.S LR2 LR7 transpose_same_block ;;
-    SET LR2 CR0 ; INC LR3 {{stage_digits}} ;;
-transpose_same_block:
-    {{number('LR7', cout)}}
-    BLT.S LR8 LR7 transpose_channel ;;
     HALT ;;
-{% endif %}
+    # Gather preactivations into channel-local spatial rows before the LUT.
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
     SET LR8 CR0 ; DEC LR4 1 ;;
 channel_transpose:
@@ -368,7 +317,7 @@ same_block:
 {% for x in range(kw) %}
 {% if bounded(x) == '1' %}
 skip_x{{x}}:
-    INC LR9 4 ; INC LR14 1 ; INC LR15 {{ib}}
+    INC LR9 {{record_digits}} ; INC LR14 1 ; INC LR15 {{ib}}
     {% if x + 1 < kw and bounded(x + 1) == '0' %}; LD.MULT R0 LR9 {{cr.weights}}{% endif %} ; B next_x{{x}} ;;
 {% endif %}
 {% endfor %}
