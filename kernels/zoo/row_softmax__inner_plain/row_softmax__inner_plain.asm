@@ -1,7 +1,4 @@
 {# Read each handed lane-3 row in place. #}
-{% set in0_d2 = 1 %}
-{% set in0_d3 = in0_d1 %}
-{% set out0_d2 = 1 %}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set qo = cr.qf_out0 ~ '.L' %}
 {% set root = cr.scratch_qf ~ '.L' %}
@@ -294,7 +291,7 @@ row:
 {% endif %}
     MULT.RC.VE LR13 LR13 0 LR0 {{ ds }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR3 {% if chunks > 1 %}; INC LR3 1{% else %}; SET LR5 CR0{% endif %} ; SET LR9 CR0 ;;
     INC LR9 7 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
-    ADD LR9 LR15 LR3 ; MULT.VE LR0 {{ cr.tiny }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR9{% if not last %} ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ source }} LR6{% endif %}{% if not step %} ;;
+    ADD LR9 LR15 LR3 ; MULT.VE LR0 {{ 'CR0' if n % 128 == 0 else cr.tiny }} 0 LR0 {{ full }} {{ q }} ; ACC.SUB ; ACTIVATE.QUANTIZE exp2 {{ ds }} {{ root }} {{ cr.roots }} LR9{% if not last %} ; INC LR4 1 ; LD.MULT.CYCLIC LR4 {{ source }} LR6{% endif %}{% if not step %} ;;
 {% else %} ;;
     DEC LR10 1 ; BNE LR10 CR1 exp_middle ;;
 {% endif %}
@@ -315,7 +312,7 @@ row:
     MULT.RC.VV LR6 R0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.scratch_qf }}.H {{ cr.staged }} LR7 ; INC LR7 1 ;;
     LD.MULT R0 LR7 {{ cr.staged }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.SUB ;;
-    MULT.VE LR0 {{ 'CR0' if n < 128 or in0_d2 > 1 else cr.tiny }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.zero_ds }}.H {{ cr.staged }} LR8 ; INC LR8 1{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6{% endif %}{{ step }} ;;
+    MULT.VE LR0 {{ 'CR0' if n < 128 or n % 128 == 0 or in0_d2 > 1 else cr.tiny }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.zero_ds }}.H {{ cr.staged }} LR8 ; INC LR8 1{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6{% endif %}{{ step }} ;;
 {% endcall %}
     SET LR2 LR4 ; SET LR3 CR0 ; SET LR1 CR0 ;;
     INC LR1 128 ;;
