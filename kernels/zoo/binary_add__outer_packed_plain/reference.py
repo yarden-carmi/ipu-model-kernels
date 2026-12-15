@@ -49,20 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 4, 512, 512], [1048576, 262144, 512, 1], 0), module.op0_const0)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 24, 28, 28], [18816, 784, 28, 1], 0), _v(ins[1], [1, 24, 28, 28], [18816, 784, 28, 1], 0))
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 4, 512, 512])}
+    return {"out0": _out(op0, [1, 24, 28, 28])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    if params['broadcast'] == 'row':
-        n, c, h, w = (params[f'in0_d{i}'] for i in range(4))
-        operand = module.static_alpha if hasattr(module, 'static_alpha') else module.op0_const0
-        x = operand + torch.zeros((n, c, h, w))
-        x = torch.nn.functional.pad(x, (0, (-w) % 64))
-        x = x.reshape(n, c, h, (w + 63) // 64, 64).permute(1, 2, 3, 4, 0)
-        x = x.reshape(c, h, (w + 63) // 64, 64 * n)
-        x = torch.nn.functional.pad(x, (0, (-64 * n) % 128))
-        return {'operand': x.reshape(-1, 128).contiguous()}
-    return {'operand': torch.full((1, 128), 3.0)}
+    return {}
