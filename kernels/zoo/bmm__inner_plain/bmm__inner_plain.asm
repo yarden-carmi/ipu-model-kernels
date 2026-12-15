@@ -1,63 +1,45 @@
+{# Compute vector rows in scratch, then gather their columns into output rows. #}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR10 CR0 ; SET LR11 CR0 ; SET LR9 CR0 ;;
-    INC LR10 127 ; SET LR12 CR0 ;;
-    INC LR12 125 ;;
+    SET LR3 CR0 ; SET LR9 CR0 ; SET LR10 CR0 ;;
+    SET LR14 CR0 ;;
+    INC LR14 128 ;;
 batch:
-    SET LR4 CR0 ; SET LR5 LR1 ;;
-column:
-    SET LR3 LR0 ; SET LR6 CR0 ; LD.MULT R0 LR5 {{ cr.in1 }} ;;
-tile:
-    {% if m % 128 != 0 %}
-    SET LR10 CR0 ;;
-    INC LR10 127 ;;
-    BNE LR6 {{ cr.limits }}.L tile_bound_done ;;
-    SET LR10 CR0 ;;
-    INC LR10 {{ (m-1)%128 }} ;;
-tile_bound_done:
-    {% endif %}
-    {% if m % 128 == 0 and k <= 128 %}
-    SET LR7 CR0 ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR11 ;;
-    DEC LR7 1 ;;
-row_fast:
-    MULT.RC.VV LR11 R0 0 LR11 {{ cr.tails }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.tails }}.L ; LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR11 ; ADD LR3 LR3 {{ cr.krows }} ; INC LR7 1 ; BLT.S LR7 LR12 row_fast ;;
-    MULT.RC.VV LR11 R0 0 LR11 {{ cr.tails }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.tails }}.L ; ADD LR3 LR3 {{ cr.krows }} ; INC LR7 1 ;;
-    {% else %}
-    SET LR7 CR0 ;;
+    SET LR4 CR0 ; SET LR5 LR0 ;;
 row:
+    SET LR7 CR0 ;;
+tile:
+    SET LR6 LR1 ; SET LR8 CR0 ;;
+    ADD LR6 LR6 LR7 ;;
+    SET LR11 CR0 ; SET LR12 LR5 ;;
+    LD.MULT R0 LR12 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR10 ;;
+    MULT.RC.VE LR10 LR11 0 LR9 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR6 LR6 {{ cr.ntiles }} ; INC LR8 1 ;;
+kloop:
+    BEQ LR8 {{ cr.kr }} kdone ;;
+    INC LR11 1 ; LD.MULT.CYCLIC LR6 {{ cr.in1 }} LR10 ;;
     {% if k > 128 %}
-    SET LR8 LR3 ; SET LR15 LR5 ; SET LR13 CR1 ;;
-    SET LR14 {{ cr.krows }} ;;
-    DEC LR14 1 ;;
-    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR11 ;;
-    LD.MULT R0 LR15 {{ cr.in1 }} ;;
-    MULT.RC.VV LR11 R0 0 LR11 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.full }}.L ; INC LR8 1 ; INC LR15 1 ;;
-    {% if k > 256 %}
-    INC LR13 1 ;;
-k_middle:
-    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR11 ;;
-    LD.MULT R0 LR15 {{ cr.in1 }} ;;
-    MULT.RC.VV LR11 R0 0 LR11 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR7 {{ cr.full }}.L ; INC LR8 1 ; INC LR15 1 ; INC LR13 1 ; BLT.S LR13 LR14 k_middle ;;
+    BNE LR11 LR14 notboundary ;;
+    SET LR11 CR0 ; INC LR12 1 ; LD.MULT R0 LR12 {{ cr.in0 }} ;;
+notboundary:
     {% endif %}
-    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR11 ;;
-    LD.MULT R0 LR15 {{ cr.in1 }} ;;
-    MULT.RC.VV LR11 R0 0 LR11 {{ cr.tails }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR7 {{ cr.tails }}.L ; ADD LR3 LR3 {{ cr.krows }} ;;
-    {% else %}
-    LD.MULT.CYCLIC LR3 {{ cr.in0 }} LR11 ;;
-    MULT.RC.VV LR11 R0 0 LR11 {{ cr.tails }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.tails }}.L ; ADD LR3 LR3 {{ cr.krows }} ;;
-    {% endif %}
-    INC LR7 1 ; BLT.S LR7 LR10 row ;;
-    {% endif %}
-    {% if m % 128 != 0 and m > 128 %}
-    BEQ LR6 {{ cr.limits }}.L tail_store ;;
+    MULT.RC.VE LR10 LR11 0 LR9 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR6 LR6 {{ cr.ntiles }} ; INC LR8 1 ; B kloop ;;
+kdone:
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.packed }} LR2 ; INC LR7 1 ;;
+    INC LR2 1 ;;
+    BLT.S LR7 {{ cr.ntiles }} tile ;;
+    ADD LR5 LR5 {{ cr.krows }} ; INC LR4 1 ; BLT.S LR4 {{ cr.mr }} row ;;
+    SET LR0 LR5 ; SET LR1 LR6 ; INC LR3 1 ; BLT.S LR3 LR15 batch ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR9 CR0 ;;
+g_batch:
+    SET LR5 CR0 ; SET LR6 LR0 ; SET LR4 CR0 ;;
+g_col:
+    SET LR7 LR6 ; SET LR8 CR0 ;;
+g_row:
+    LD.MULT R0 LR7 {{ cr.packed }} ;;
+    MULT.EE LR4 CR1 0 LR9 {{ cr.one }}.L {{ cr.qf_out0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.one }}.L ; ADD LR7 LR7 {{ cr.ntiles }} ;;
+    INC LR8 1 ; BLT.S LR8 {{ cr.mr }} g_row ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    B store_done ;;
-tail_store:
-    {% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tails }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    {% if m % 128 != 0 and m > 128 %}
-store_done:
-    {% endif %}
-    INC LR2 1 ; INC LR6 1 ; BLT.S LR6 {{ cr.limits }}.L tile ;;
-    ADD LR5 LR5 {{ cr.bstep }} ; INC LR4 1 ; BLT.S LR4 {{ cr.limits }}.H column ;;
-    ADD LR0 LR0 {{ cr.batcharows }} ; ADD LR1 LR1 {{ cr.batchbrows }} ; INC LR9 1 ; BLT.S LR9 {{ cr.totalbatch }} batch ;;
+    INC LR2 1 ; INC LR5 1 ; INC LR4 1 ; BLT.S LR5 {{ cr.nr }} g_col ;;
+    SET LR0 LR7 ; INC LR3 1 ; BLT.S LR3 LR15 g_batch ;;
     HALT ;;
