@@ -45,15 +45,47 @@ default = 64
 type = "int"
 min = 1
 default = 16
+[params.in1_d0]
+type = "int"
+min = 1
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+default = 3
+[params.in1_d2]
+type = "int"
+min = 1
+default = 511
+[params.in1_d3]
+type = "int"
+min = 1
+default = 64
+[params.out1_d0]
+type = "int"
+min = 1
+default = 1
+[params.out1_d1]
+type = "int"
+min = 1
+default = 9
+[params.out1_d2]
+type = "int"
+min = 1
+default = 512
+[params.out1_d3]
+type = "int"
+min = 1
+default = 64
 [derived]
 weight_stride = "3 + 3 * ceil(k / 128)"
 chunks = "ceil(k / 128)"
 row_step = "0"
 height = "in0_d2"
 batch_stride = "in0_d1 * ceil(k / 128)"
-full = "ds(128)"
+full = "halves(ds(128), ds((n - 1) % 128 + 1))"
 group_ds = "ds((out0_d2 - 1) % 128 + 1)"
-odd_ds = "ds((out0_d0 * out0_d1 - 1) % 128 + 1)"
+odd_ds = "ds((n - 1) % 128 + 1)"
 batches = "in0_d0"
 pixels = "in0_d1"
 [inputs.in0]
@@ -62,8 +94,13 @@ range = [-2, 2]
 [inputs.w]
 shape = ["n * weight_stride", 128]
 range = [-1, 1]
+[inputs.in1]
+shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 2) * ceil(2 * in1_d3 / 128)", 128]
+range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d2 * ceil(out0_d1 / 64) * ceil(out0_d0 * 64 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+[outputs.out1]
+shape = ["out1_d0 * out1_d1 * ceil(out1_d2 / 2) * ceil(2 * out1_d3 / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -71,12 +108,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 chunks = "CR7"
-row_step = "CR8"
+qf_out1 = "CR8"
 full = "CR9"
 n = "CR10"
 weight_stride = "CR11"
 batch_stride = "CR12"
-pixels = "CR13"
-odd_ds = "CR14"
-batches = "CR15"
+qf_in1 = "CR13"
+in1 = "CR14"
+out1 = "CR15"
 [cases.default]
