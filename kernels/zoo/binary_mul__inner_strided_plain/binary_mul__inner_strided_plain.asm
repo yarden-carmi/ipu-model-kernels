@@ -1,25 +1,33 @@
-{# Each head occupies 64 alternating source lanes. Scatter the products to
-   odd output lanes, then add in2 and fill the even lanes from in3. #}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR7 CR0 ;;
-    DEC LR7 1 ;;
-    LD.MULT R0 LR0 {{ cr.in1 }} ;;
+{# Walk each head's spatial rows, gathering contiguous input fragments into
+   densely packed output words. #}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0 ;;
+    SET LR5 CR0 ;;
+batch:
+{% set width = out0_d3 %}
+{% set chunks = (in0_d2 + 127) // 128 %}
 {% for head in range(out0_d1) %}
-    SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-    SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
-    INC LR1 {{ head // 2 }} ; ADDBI LRD2 {{ 1 + (head % 2) * 64 }} ; ADDBI LRD4 1 ;;
-    DEC LR6 1 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-    MULT.RC.VE LR0 LR6 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 7 ; INC LR6 1 ;;
-mul_{{ head }}:
-    MULT.RC.VE LR0 LR6 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.RESHAPE LRD2 LRD4 7 ; ADDBI LRD2 2 ; ADDBI LRD4 2 ; INC LR6 1 ; BLT.S LR6 {{ cr.limit }} mul_{{ head }} ;;
-    SET LR1 CR0 ; SET LR6 CR0 ; SET LR8 CR0 ;;
-    INC LR1 {{ head }} ; DEC LR8 1 ; DEC LR6 1 ; LD.MULT R0 LR1 {{ cr.in2 }} ;;
-add_{{ head }}:
-    MULT.EE LR6 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in2 }}.L ; AGG.SUM LR8 {{ cr.one }}.L ; INC LR6 1 ; INC LR8 2 ; BLT.S LR6 {{ cr.limit }} add_{{ head }} ;;
-    SET LR6 CR0 ; SET LR8 CR0 ; LD.MULT R0 LR1 {{ cr.in3 }} ;;
-    DEC LR6 1 ; DEC LR8 2 ;;
-stack_{{ head }}:
-    MULT.EE LR6 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in3 }}.L ; AGG.SUM.FIRST LR8 {{ cr.one }}.L ; INC LR6 1 ; INC LR8 2 ; BLT.S LR6 {{ cr.limit }} stack_{{ head }} ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ; LD.MULT R0 LR0 {{ cr.in1 }} ;;
+    SET LR14 LR5 ; SET LR13 CR0 ; SET LR10 CR0 ;;
+    DEC LR10 1 ;;
+row_{{ head }}:
+{% for chunk in range((head * width) // 128, ((head + 1) * width + 127) // 128) %}
+{% set a = [head * width, chunk * 128] | max %}
+{% set b = [(head + 1) * width, (chunk + 1) * 128] | min %}
+    SET LR8 LR14 ; SET LR9 CR0 ; SET LR12 CR0 ;;
+    INC LR8 {{ chunk }} ; SET LR11 CR0 ;;
+    INC LR11 {{ b - a - 1 }} ;;
+    {% if a - chunk * 128 == 0 %}DEC LR9 1{% else %}INC LR9 {{ a - chunk * 128 - 1 }}{% endif %} ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
+gather_{{ head }}_{{ chunk }}:
+    MULT.EE LR9 {{ cr.coefficient_small if out0_d3 <= 40 else cr.coefficient }} 0 LR0 {{ cr.one }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR10 {{ cr.one }}.L ; INC LR9 1 ; INC LR10 1 ; BNE LR10 {{ cr.last_lane }} no_store_{{ head }}_{{ chunk }} ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; SET LR10 CR0 ;;
+    INC LR1 1 ; DEC LR10 1 ;;
+no_store_{{ head }}_{{ chunk }}:
+    INC LR12 1 ; BLT.S LR12 LR11 gather_{{ head }}_{{ chunk }} ;;
 {% endfor %}
+    ADD LR14 LR14 {{ cr.chunks }} ; INC LR13 1 ; BLT.S LR13 {{ cr.spatial_last }} row_{{ head }} ;;
+{% if (out0_d2 * width) % 128 %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ;;
+{% endif %}
+{% endfor %}
+    ADD LR5 LR5 {{ cr.plane }} ; INC LR4 1 ; BLT.S LR4 {{ cr.batches }} batch ;;
     HALT ;;
