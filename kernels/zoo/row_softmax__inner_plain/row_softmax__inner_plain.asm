@@ -63,30 +63,7 @@ gather_{{label}}_{{slot}}_{{c}}_{{part}}:
 {% endfor %}
 {% endfor %}
 {% endmacro %}
-{% if outer %}
-    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
-    DEC LR3 1 ;;
-{{ num('LR6', in0_d0) }}
-outer_batch:
-{{ num('LR14', in0_d2 // ipack) }}
-outer_group:
-    SET LR1 CR0 ;;
-{{ num('LR10', ipack * in0_d3 - 1) }}
-outer_pixel:
-    SET LR8 CR0 ; SET LR13 LR2 ;;
-    DEC LR8 1 ;;
-{{ num('LR9', n - 1) }}
-    LD.MULT R0 LR13 {{ cr.in0 }} ;;
-{{ num('LR11', (in0_d2 // ipack) * ((ipack * in0_d3 + 127)//128)) }}
-{# The outer-axis gather is needed only when the reduction axis is not the handed lane-3 axis. #}
-outer_gather:
-    MULT.EE LR1 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM.FIRST LR8 {{ one }} ; INC LR8 1 ; LD.MULT R0 LR13 {{ cr.in0 }} ; ADD LR13 LR13 LR11 ; DEC LR9 1 ; BNE LR9 CR0 outer_gather ;;
-    MULT.EE LR1 CR1 0 LR0 {{ full }} {{ q }} ; AGG.SUM.FIRST LR8 {{ one }} ; ACTIVATE.QUANTIZE identity {{ tail }} {{ q }} {{ cr.staged }} LR3 ; INC LR3 1 ; INC LR8 1 ;;
-    INC LR1 1 ; BLT.S LR1 LR10 outer_pixel ;;
-    INC LR2 1 ; DEC LR14 1 ; BNE LR14 CR1 outer_group ;;
-{{ num('LR9', (in0_d1-1) * (in0_d2 // ipack)) }}
-    ADD LR2 LR2 LR9 ; DEC LR6 1 ; BNE LR6 CR1 outer_batch ;;
-{% elif ipack != 1 %}
+{% if ipack != 1 %}
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
     DEC LR3 1 ;;
 {{ num('LR6', in0_d0) }}
@@ -111,7 +88,7 @@ gather_group:
     SET LR2 CR0 ; SET LR3 CR0 ;;
 {# First and tail chunks get their own masks; only the interior can loop. #}
 {% macro scan(tag) %}
-{% if chunks <= 32 %}
+{% if chunks <= 8 %}
 {% for i in range(chunks) %}{{ caller(tail if loop.last else full, loop.first, loop.last, '') }}{% endfor %}
 {% else %}
 {{ caller(full, true, false, '') }}
@@ -244,7 +221,7 @@ row:
     ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.scratch_qf }}.H {{ cr.staged }} LR7 ; INC LR7 1{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6{% endif %}{{ step }} ;;
 {% endcall %}
     {% if chunks > 1 %}SET LR2 LR4 ; {% endif %}BLT.S LR7 LR15 row ;;
-{# Transpose logical rows (lanes=d3) in staged scratch to out0 (lanes=d2, rows=[0,3,1]). #}
+{# Transpose each channel plane independently, emitting d3 fastest. #}
 {% set ochunks = (out0_d2+127)//128 %}
 {% macro trow(ds, length, lg, lastc) %}
     SET LR8 CR0 ; SET LR9 CR0 ;;
@@ -279,16 +256,10 @@ trow_{{ lg }}:
 {{ num('LR15', chunks) }}
 {{ num('LR11', 128*chunks) }}
 {{ num('LR12', out0_d2*chunks) }}
-{{ num('LR3', out0_d0) }}
-ta_loop:
-{% for dc3 in range(chunks) %}
-{% set lend = [128, n-dc3*128] | min %}
-{% if dc3 %}
-    SET LR1 CR0 ;;
-    INC LR1 {{ dc3 }} ;;
-{% else %}
-    SET LR1 CR0 ;;
-{% endif %}
+    SET LR6 CR0 ;;
+{{ num('LR3', (rows - out0_d2) * chunks) }}
+transpose_plane:
+{% macro transpose_chunk(lend, tag) %}
 {% if lend == 128 %}
     SET LR10 CR0 ;;
     INC LR10 127 ;;
@@ -298,19 +269,37 @@ ta_loop:
     INC LR10 {{ lend }} ;;
 {% endif %}
     SET LR5 CR0 ;;
-tk_{{ dc3 }}:
-    SET LR6 LR2 ;;
-{{ num('LR4', out0_d1) }}
-tb_{{ dc3 }}:
+{% if out0_d2 == 1 %}
+    ADD LR13 LR6 LR1 ; SET LR8 CR0 ; SET LR9 CR0 ;;
+    INC LR8 128 ; INC LR9 7 ;;
+    LD.MULT R1 LR9 {{ cr.tmp }} ;;
+    LD.MULT R0 LR13 {{ cr.staged }} ;;
+tk_{{ tag }}:
+    MULT.EE LR5 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.ADD.FIRST ;;
+    MULT.EE LR8 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE {{ act }} {{ one }} {{ qo }} {{ cr.out0 }} LR7 ; INC LR7 1 ; INC LR5 1 ; DEC LR10 1 ; BNE LR10 CR1 tk_{{ tag }} ;;
+{% else %}
+tk_{{ tag }}:
     SET LR14 CR0 ;;
-{% for cc in range(ochunks) %}
-{% set lenc = [128, out0_d2-cc*128] | min %}
-{{ trow(full if lenc == 128 else cr.zero_ds ~ '.L', lenc, dc3 ~ '_' ~ cc, cc == ochunks-1) }}
-{% endfor %}
-    ADD LR6 LR6 LR12 ; DEC LR4 1 ; BNE LR4 CR1 tb_{{ dc3 }} ;;
-    INC LR5 1 ; DEC LR10 1 ; BNE LR10 CR1 tk_{{ dc3 }} ;;
-{% endfor %}
-    SET LR2 LR6 ; DEC LR3 1 ; BNE LR3 CR1 ta_loop ;;
+{% if ochunks > 1 %}
+{{ num('LR2', ochunks - 1) }}
+transpose_groups_{{ tag }}:
+{{ trow(full, 128, tag ~ '_group', false) }}
+    DEC LR2 1 ; BNE LR2 CR1 transpose_groups_{{ tag }} ;;
+{% endif %}
+{% set lenc = out0_d2 - (ochunks-1)*128 %}
+{{ trow(full if lenc == 128 else cr.zero_ds ~ '.L', lenc, tag ~ '_last', true) }}
+    INC LR5 1 ; DEC LR10 1 ; BNE LR10 CR1 tk_{{ tag }} ;;
+{% endif %}
+{% endmacro %}
+    SET LR1 CR0 ;;
+{% if chunks > 1 %}
+{{ num('LR4', chunks - 1) }}
+transpose_full:
+{{ transpose_chunk(128, 'full') }}
+    INC LR1 1 ; DEC LR4 1 ; BNE LR4 CR1 transpose_full ;;
+{% endif %}
+{{ transpose_chunk(n - (chunks-1)*128, 'tail') }}
+    ADD LR6 LR6 LR12 ; BLT.S LR6 LR3 transpose_plane ;;
     HALT ;;
 {% if false %}
 {% macro transpose_group(count, mask, label) %}
