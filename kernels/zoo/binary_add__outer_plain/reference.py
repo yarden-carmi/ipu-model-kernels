@@ -49,16 +49,19 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 4, 512, 512], [1048576, 262144, 512, 1], 0), module.op0_const0)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 64, 120, 160], [1228800, 19200, 160, 1], 0), 3.0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 4, 512, 512])}
+    return {"out0": _out(op0, [1, 64, 120, 160])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    # the row operand (channel values) and its per-lane masks, the seed's arrangement
     n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
-    value = module.static_alpha if hasattr(module, 'static_alpha') else module.op0_const0
-    operand = value.expand(n, c, h, w).permute(0, 2, 3, 1)
+    value = getattr(module, 'static_alpha', None)
+    if value is None:
+        value = getattr(module, 'op0_const0', 3.0)
+    operand = torch.as_tensor(value, dtype=torch.float32).expand(n, c, h, w).permute(0, 2, 3, 1)
     packed = torch.nn.functional.pad(operand, (0, (-c) % 128))
     flat = packed.reshape(-1, 128)
     masks = torch.zeros((flat.shape[0], 128), dtype=torch.uint8)

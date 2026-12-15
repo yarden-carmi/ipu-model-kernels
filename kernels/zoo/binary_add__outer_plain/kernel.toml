@@ -1,10 +1,10 @@
 [kernel]
-op = "binary_add_row"
+op = "binary_add"
 formats = ["e3"]
 
 [params.broadcast]
 type = "str"
-choices = ["row"]
+choices = ["none", "scalar", "row"]
 default = "row"
 [params.const]
 type = "int"
@@ -17,7 +17,7 @@ choices = ["add"]
 default = "add"
 [params.inner]
 type = "int"
-min = 1
+min = 0
 max = 2147483647
 default = 4096
 [params.numel]
@@ -70,7 +70,7 @@ default = 64
 chunks = "ceil(in0_d1 / 128)"
 rows = "in0_d0 * in0_d2 * in0_d3 * chunks"
 last_row = "rows - 1"
-penultimate_row = "rows - 2"
+penultimate_row = "halves(rows - 2, ds(min(2 * in0_d3, 128)))"
 tail = "ds(min(in0_d1, 128))"
 planes = "halves(in0_d0 * in0_d1 - 1, ds(min(3 * in0_d3, 128)))"
 zero_ds = "ds(0)"
@@ -103,3 +103,4 @@ zero_ds = "CR13"
 masks = "CR14"
 
 [cases.default]
+broadcast = "row"
