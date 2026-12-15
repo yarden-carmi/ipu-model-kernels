@@ -383,13 +383,13 @@ transpose_channel:
 transpose_row:
     MULT.EE LR0 CR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; SET LR5 CR0 ;;
     DEC LR5 1 ;;
-{% set op = 9 if out0_d2 == 14 else 1 %}
+{% set op = 9 if out0_d3 == 14 else 1 %}
 {% for slot in range(op) %}
-    {{number('LR7', out0_d3)}}
+    {{number('LR7', out0_d2)}}
     BGE.S LR9 LR7 transpose_store ; SET LR6 LR12 ;;
-    {{number('LR7', out0_d2 - 1)}}
+    {{number('LR7', out0_d3 - 1)}}
     LD.MULT R0 LR6 {{cr.tmpout}} ;;
-{% if out0_d2 > 1 %}
+{% if out0_d3 > 1 %}
 transpose_y_{{slot}}:
 {% for d in range(stage_digits) %}
 {% if not loop.last %}
@@ -403,25 +403,26 @@ transpose_y_{{slot}}:
 {% for d in range(stage_digits) %}
     MULT.EE {{'LR2' if dw else 'LR0'}} CR1 0 LR0 {{ds}} {{iq}} ; AGG.SUM{{'.FIRST' if loop.first else ''}} LR5 {{cr.one_ds}}.L {% if loop.first %}; INC LR5 1{% endif %}{% if not loop.last %}; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmpout}}{% endif %} ;;
 {% endfor %}
-    INC LR9 1 ; INC LR12 {{stage_digits * ob}} ;;
+    INC LR9 1 ;;
+{% for i in range((stage_digits * ob * out0_d3 + 254) // 255) %}    INC LR12 {{[255, stage_digits * ob * out0_d3 - 255*i]|min}} ;;{% endfor %}
 {% endfor %}
 transpose_store:
     SET LR13 LR12 ;;
     {{activate('transpose', ds)}}
     SET LR12 LR13 ;;
-{% if out0_d3 % op %}
-    {{number('LR7', out0_d3)}}
+{% if out0_d2 % op %}
+    {{number('LR7', out0_d2)}}
     BEQ LR9 LR7 transpose_store_tail ;;
 {% endif %}
     ACTIVATE.QUANTIZE identity {{cr.tapstep}}.H {{oq}} {{cr.out0}} LR4 ;;
-{% if out0_d3 % op %}
+{% if out0_d2 % op %}
     B transpose_stored ;;
 transpose_store_tail:
     ACTIVATE.QUANTIZE identity {{cr.one_ds}}.H {{oq}} {{cr.out0}} LR4 ;;
 transpose_stored:
 {% endif %}
     INC LR4 1 ;;
-    {{number('LR7', out0_d3)}}
+    {{number('LR7', out0_d2)}}
     BLT.S LR9 LR7 transpose_row ;;
     INC LR8 1 ; INC LR2 1 ;;
 {% if dw %}
