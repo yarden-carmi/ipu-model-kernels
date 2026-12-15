@@ -1,11 +1,12 @@
 [kernel]
 op = "relayout"
-formats = ["e1", "e2", "e3"]
+formats = ["e2"]
+
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 4096
+default = 147456
 [params.in0_d0]
 type = "int"
 min = 1
@@ -20,12 +21,12 @@ default = 4
 type = "int"
 min = 1
 max = 65535
-default = 16
+default = 256
 [params.in0_d3]
 type = "int"
 min = 1
 max = 65535
-default = 16
+default = 36
 [params.out0_d0]
 type = "int"
 min = 1
@@ -40,49 +41,39 @@ default = 4
 type = "int"
 min = 1
 max = 65535
-default = 16
+default = 256
 [params.out0_d3]
 type = "int"
 min = 1
 max = 65535
-default = 16
+default = 36
+
 [derived]
-pack = "min(in0_d2, 512 // in0_d3)"
-groups = "ceil(in0_d2 / pack)"
-planes = "in0_d0 * in0_d1"
-grouplimit = "groups - 2"
-planelimit = "planes - 1"
+pack = "min(in0_d2, 14)"
+rows = "in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
+outrows = "out0_d0 * out0_d1 * ceil(out0_d2 / pack) * ceil(out0_d3 * pack / 1024) * 8"
+grouplimit = "ceil(in0_d2 / pack) - 2"
+planelimit = "in0_d0 * in0_d1 - 1"
 one = "ds(1)"
 zero = "ds(0)"
-last = "((in0_d2 - 1) % pack + 1) * in0_d3"
-full0 = "ds(min(128, pack * in0_d3))"
-full1 = "ds(max(1, min(128, pack * in0_d3 - 128)))"
-full2 = "ds(max(1, min(128, pack * in0_d3 - 256)))"
-full3 = "ds(max(1, min(128, pack * in0_d3 - 384)))"
-last0 = "ds(min(128, last))"
-last1 = "ds(max(1, min(128, last - 128)))"
-last2 = "ds(max(1, min(128, last - 256)))"
-last3 = "ds(max(1, min(128, last - 384)))"
+full = "ds(128)"
+tail = "ds((pack * in0_d3 - 1) % 128 + 1)"
+lasttail = "ds((((in0_d2 - 1) % pack + 1) * in0_d3 - 1) % 128 + 1)"
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
+shape = ["rows", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / pack)", 512]
+shape = ["outrows", 128]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-planelimit = "LR14"
+tail = "CR6"
+lasttail = "CR7"
+full = "CR8"
+zero = "CR9"
+one = "CR10"
 grouplimit = "LR13"
-zero = "CR7"
-one = "CR13"
-full0 = "CR8"
-full1 = "CR9"
-full2 = "CR10"
-full3 = "CR11"
-last0 = "CR12"
-last1 = "CR14"
-last2 = "CR15"
-last3 = "CR6"
+planelimit = "LR14"
 [cases.default]
