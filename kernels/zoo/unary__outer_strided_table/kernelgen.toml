@@ -10,8 +10,9 @@ rows = [0, 2, 3]
 kind = "pixels"
 
 [layout.out0]
-lanes = 2
-rows = [0, 1]
+lanes = 0
+rows = [1, 2]
+pack = 64
 
 [lut.out0]
 range_mode = 1
