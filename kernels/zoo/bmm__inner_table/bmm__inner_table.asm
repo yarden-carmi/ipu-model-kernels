@@ -29,8 +29,8 @@ column:
     SET LR8 CR0 ; SET LR9 CR1 ; SET LR12 CR1 ;;
     INC LR12 1 ; SET LR13 CR1 ;;
     INC LR13 32 ;;
-sample:
-    LD.MULT R0 LR8 {{ cr.tmp }} ;;
+    {% for i in range(32) %}
+    LD.MULT R0 LR8 {{ cr.tmp }} {% if i %}; INC LR12 1{% endif %} ;;
     LD.MULT.CYCLIC LR8 {{ cr.guard }} LR8 ;;
     MULT.RC.VV LR8 R0 0 LR8 {{ cr.width }}.L {{ cr.qf_guard }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
     LD.MULT.CYCLIC LR9 {{ cr.guard }} LR8 ;;
@@ -38,7 +38,7 @@ sample:
     LD.MULT R0 LR12 {{ cr.guard }} ;;
     MULT.VE LR8 CR1 0 LR8 {{ cr.width }}.L {{ cr.qf_guard }}.L ; ACC.ADD ;;
     ACTIVATE.QUANTIZE generic {{ cr.width }}.L {{ cr.qf_guard }}.L {{ cr.tmp }} LR12 ;;
-    INC LR12 1 ; BLT.S LR12 LR13 sample ;;
+    {% endfor %}
     SET LR12 CR1 ;;
     INC LR12 1 ; SET LR10 LR13 ;;
     INC LR10 1 ;;
