@@ -65,7 +65,7 @@ default = 36
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d3 / 2)", "ceil(out0_d2 * 2 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 9)", "ceil(out0_d3 * 9 / 128) * 128"]
 
 [derived]
 one = "ds(1)"
@@ -73,11 +73,17 @@ full = "ds(128)"
 chunks = "ceil(in0_d2 / 128)"
 plane = "in0_d1 * chunks"
 tile = "128 * chunks"
+output_last = "out0_d0 * out0_d1 * ceil(out0_d2 / 9) * ceil(out0_d3 * 9 / 128) - 1"
 width = "out0_d3"
 heads = "out0_d1 - 1"
 batches = "out0_d0 - 1"
-limit = "125"
-coefficient = "constant(21, 124, 1, 1)"
+limit = "min(128, out0_d2) - 2"
+coefficient = "constant(15, 124, 1, 1)"
+coefficient_small = "constant(21, 124, 1, 1)"
+ds0 = "halves(ds(min(128, 9 * out0_d3)), ds(min(128, (out0_d2 - (ceil(out0_d2 / 9) - 1) * 9) * out0_d3)))"
+ds1 = "halves(ds(min(128, max(0, 9 * out0_d3 - 128))), ds(min(128, max(0, (out0_d2 - (ceil(out0_d2 / 9) - 1) * 9) * out0_d3 - 128))))"
+ds2 = "halves(ds(min(128, max(0, 9 * out0_d3 - 256))), ds(min(128, max(0, (out0_d2 - (ceil(out0_d2 / 9) - 1) * 9) * out0_d3 - 256))))"
+ds3 = "halves(ds(min(128, max(0, 9 * out0_d3 - 384))), ds(min(128, max(0, (out0_d2 - (ceil(out0_d2 / 9) - 1) * 9) * out0_d3 - 384))))"
 
 [abi]
 in0 = "CR2"
@@ -86,13 +92,13 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 one = "CR6"
 full = "CR7"
-chunks = "CR8"
+ds0 = "CR8"
 plane = "CR9"
-tile = "CR10"
-width = "CR11"
-heads = "CR12"
+ds1 = "CR10"
+ds2 = "CR11"
+coefficient_small = "CR12"
 batches = "CR13"
-limit = "CR14"
+ds3 = "CR14"
 coefficient = "CR15"
 
 [cases.default]
