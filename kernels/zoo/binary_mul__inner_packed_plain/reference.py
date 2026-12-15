@@ -8,14 +8,6 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
-    n = 1
-    for d in shape:
-        n *= int(d)
-    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
-    if top >= t.numel() and n == t.numel():
-        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
-        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
-        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -38,11 +30,6 @@ def _p(t, shape):
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
 
 
-def _fl(t):
-    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
-    return t if t.is_floating_point() else t.float()
-
-
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -62,14 +49,24 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.mul.Tensor(module.dynamic_alpha_scale, _v(ins[0], [1, 512, 2, 3], [3072, 6, 3, 1], 0))
-    op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 512, 2, 3])}
+    r0 = aten.batch_norm.default(_v(ins[0], [1, 32, 240, 320], [2457600, 76800, 320, 1], 0), module.weight, module.bias, module.running_mean, module.running_var, False, 0.1, 0.001, True)
+    op0 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op0, [1, 32, 240, 320])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    value = getattr(module, "dynamic_alpha_scale", None)
-    if value is None:
-        value = torch.tensor(0.08838834764831845)
-    return {"scalar": value.detach().reshape(1).float().expand(1, 128).contiguous()}
+    scale = module.weight.float() * torch.rsqrt(module.running_var.float() + 0.001)
+    bias = module.bias.float() - module.running_mean.float() * scale
+    def pack(value):
+        return value.flatten().unsqueeze(1).expand(-1, 128).contiguous()
+
+    # Keep the leading power of two exact and encode the remainder separately.
+    high = torch.sign(scale) * torch.exp2(torch.floor(torch.log2(scale.abs())))
+    high_bias = torch.sign(bias) * torch.exp2(torch.floor(torch.log2(bias.abs())))
+    residual = scale - high
+    mid = torch.sign(residual) * torch.exp2(torch.floor(torch.log2(residual.abs())))
+    bias_residual = bias - high_bias
+    bias_mid = torch.sign(bias_residual) * torch.exp2(torch.floor(torch.log2(bias_residual.abs())))
+    bias_parts = torch.stack((bias_mid, bias_residual - bias_mid), dim=1).flatten()
+    return {'c0': pack(high), 'c1': pack(high_bias), 'c2': pack(mid), 'c3': pack(bias_parts), 'c4': pack(residual - mid)}
