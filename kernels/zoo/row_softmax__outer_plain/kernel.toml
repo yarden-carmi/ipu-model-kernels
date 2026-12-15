@@ -39,15 +39,16 @@ default = 50
 [derived]
 chunks = "ceil(n / 128)"
 staged = "base(packed_stage)"
+gather_limit = "125"
 M = "rows * chunks - 1"
+tiny = "constant(0, 121, 1, 0)"
 full = "ds(128) + ds(1) * 65536"
 tail = "ds(n - (chunks - 1) * 128)"
-scratch_qf = "56"
-zero_ds = "ds(0)"
-gather_limit = "125"
+scratch_qf = "72 - 16 * min(1, max(0, in0_d2 - 1)) + 88 * 65536"
+zero_ds = "ds(min(128, out0_d2)) + 344 * 65536"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d3 * in0_d1 * ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * in0_d3 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.lut_exp2]
 shape = [5, 128]
@@ -58,9 +59,9 @@ shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 [scratch.tmp]
 shape = [8, 128]
 [scratch.roots]
-shape = ["chunks", 128]
+shape = ["2 * chunks", 128]
 [scratch.packed_stage]
-shape = ["rows * chunks", 128]
+shape = ["3 * rows * chunks", 128]
 
 [abi]
 in0 = "CR2"
@@ -69,8 +70,8 @@ out0 = "CR3"
 scratch_qf = "CR4"
 tmp = "CR5"
 qf_in0 = "CR6"
-gather_limit = "CR7"
-M = "CR8"
+zero_ds = "CR7"
+tiny = "CR8"
 qf_out0 = "CR10"
 roots = "CR11"
 lut_exp2 = "CR12"
