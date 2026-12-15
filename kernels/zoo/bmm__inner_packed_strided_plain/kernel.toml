@@ -1,56 +1,48 @@
 [kernel]
 op = "bmm"
 formats = ["e2"]
-
 [params]
-b = {type="int", min=1, max=65535, default=6}
-k = {type="int", min=16, max=65535, multiple_of=16, default=64}
-m = {type="int", min=1, max=65535, default=32}
-n = {type="int", min=1, max=65535, default=32}
+b = {type="int", min=1, max=65535, default=9}
+k = {type="int", min=16, max=65535, multiple_of=16, default=128}
+m = {type="int", min=1, max=65535, default=128}
+n = {type="int", min=1, max=65535, default=64}
 in0_d0 = {type="int", min=1, max=65535, default=1}
-in0_d1 = {type="int", min=1, max=65535, default=32}
-in0_d2 = {type="int", min=1, max=8388480, default=384}
+in0_d1 = {type="int", min=1, max=65535, default=9}
+in0_d2 = {type="int", min=1, max=65535, default=128}
+in0_d3 = {type="int", min=1, max=65535, default=128}
+in0_d4 = {type="int", min=1, max=65535, default=2}
 in1_d0 = {type="int", min=1, max=65535, default=1}
-in1_d1 = {type="int", min=1, max=65535, default=6}
-in1_d2 = {type="int", min=1, max=8388480, default=32}
+in1_d1 = {type="int", min=1, max=65535, default=9}
+in1_d2 = {type="int", min=1, max=8388480, default=128}
 in1_d3 = {type="int", min=1, max=65535, default=64}
 out0_d0 = {type="int", min=1, max=65535, default=1}
-out0_d1 = {type="int", min=1, max=65535, default=6}
-out0_d2 = {type="int", min=1, max=65535, default=32}
-out0_d3 = {type="int", min=1, max=65535, default=32}
-
+out0_d1 = {type="int", min=1, max=65535, default=128}
+out0_d2 = {type="int", min=1, max=65535, default=576}
+out0_d3 = {type="int", min=1, max=65535, default=512}
 [inputs.in0]
-shape = ["in0_d0", "ceil(in0_d1/a_pack)", "a_pack*in0_d2"]
-range = [0, 1]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3/64)*ceil(in0_d4*64/128)*128"]
+range = [-1, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "in1_d2", "btiles", 128]
+shape = ["in1_d0", "in1_d1", "in1_d2", "ceil(in1_d3/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2/4)", "ceil(4*out0_d3/128)", 128]
-
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
 [derived]
-a_pack = "1+127*min(1,in0_d2%128)"
-btiles = "ceil(in1_d3/128)"
-b_head = "in1_d2*btiles"
-a_group = "ceil(in0_d1/a_pack)*(a_pack*in0_d2//128) - (out0_d1*m*k)//128"
-a_next = "base(in0)+1"
-dot = "halves(ds(128), ds((k-1)%128+1))"
-store = "halves(ds((4*n-1)%128+1), ds((((m-1)%4+1)*n-1)%128+1))"
-limits = "halves(128-((k-1)%128+1), ds(0))"
-
+chunks = "ceil(k/128)"
+ds = "halves(ds(min(k,128)),ds((k-1)%128+1))"
+outds = "ds((n-1)%128+1)"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-btiles = "CR6"
-b_head = "CR7"
-a_group = "CR8"
-a_next = "CR9"
-dot = "CR10"
-qf_in0 = "CR11"
-qf_in1 = "CR12"
-qf_out0 = "CR13"
-limits = "CR14"
-store = "CR15"
-
+b = "CR5"
+k = "CR6"
+m = "CR7"
+n = "CR8"
+chunks = "CR9"
+ds = "CR10"
+outds = "CR11"
+qf_in0 = "CR12"
+qf_in1 = "CR13"
+qf_out0 = "CR14"
 [cases.default]
