@@ -17,23 +17,19 @@
  {{ product(cr.valid) }} ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR5 1 ; BLT.S LR5 {{ bound }} {{ tag }}_chunk ;;
  {% endif %}
  {% if final %}
- {{ product(ds, first and count == 1) }} ; ADD LR2 LR2 {{ cr.skip }} ; SET LR7 LR6 ; INC LR6 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; BLT.S LR6 {{ cr.rowsm1 }} channel ;;
+ {{ product(ds, first and count == 1) }} ; ADD LR2 LR2 {{ cr.skip }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ;;
+ INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ cr.one }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ;;
+ INC LR8 1 ; ACTIVATE.QUANTIZE identity {{ cr.one }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ;;
+ INC LR8 1 ; INC LR6 1 ; ACTIVATE.QUANTIZE identity {{ cr.one }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; BLT.S LR6 {{ cr.rowsm1 }} channel ;;
  {% else %}
  {{ product(ds, first and count == 1) }} ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% if repeat %} ; INC LR4 1 ; BLT.S LR4 {{ cr.groups_m3 }} middle{% endif %} ;;
  {% endif %}
 {% endmacro %}
  SET LR0 CR0 ; SET LR2 CR0 ; SET LR6 CR0 ;;
-{% if groups == 1 and chunks == 1 %}
- LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; SET LR4 {{ cr.rowsm1 }} ;;
- DEC LR4 1 ; BLT.S LR6 {{ cr.rowsm1 }} fast_channel ;;
- BEQ LR0 CR0 fast_last ;;
-fast_channel:
- {{ product(cr.lastds, true) }} ; INC LR2 1 ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; SET LR7 LR6 ; INC LR6 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; BLT.S LR6 LR4 fast_channel ;;
-fast_last:
- {{ product(cr.lastds, true) }} ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
-{% else %}
+ SET LR8 CR0 ;;
+ DEC LR8 1 ;;
 channel:
- LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% if groups > 32 or chunks > 8 %} ; SET LR4 CR0{% endif %} ;;
+ LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR8 1{% if groups > 32 or chunks > 8 %} ; SET LR4 CR0{% endif %} ;;
 {% if groups <= 32 and chunks <= 8 %}
 {% for y in range(groups - 1) %}
  {{ group('row', chunks, cr.chunks_loop, cr.tail4, first=y == 0) }}
@@ -46,5 +42,4 @@ middle:
  {% endif %}
 {% endif %}
  {{ group('last', last, cr.last_loop, cr.lastds, first=groups == 1, final=true) }}
-{% endif %}
  HALT ;;
