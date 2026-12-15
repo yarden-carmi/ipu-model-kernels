@@ -228,7 +228,40 @@ LD.MULT R0 LR13 {{ cr.tmp }} ;;
 MULT.VE LR0 CR0 0 LR0 {{ full }} {{ stage }} ; ACC.ADD ;;
 LD.MULT R0 LR14 {{ cr.tmp }} ;;
 MULT.VE LR0 CR0 0 LR0 {{ full }} {{ s }} ; ACC.SUB ; SET LR2 LR5 ;;
-ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ tail }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR5 1 ; DEC LR1 1 ; BNE LR1 CR1 chunk_loop ;;
+ACTIVATE.QUANTIZE identity {{ tail }} {{ s }} {{ cr.tmp }} LR14 ;;
+LD.MULT R0 LR14 {{ cr.tmp }} ; SET LR8 CR0 ;;
+{% if out0_d0 == 1 %}
+SET LR6 LR5 ;;
+{% if rows > 1 %}
+SET LR14 CR0 ;; INC LR14 {{ k }} ;;
+unpack_divide:
+BLT.S LR6 LR14 unpack_divided ;;
+SUB LR6 LR6 LR14 ; INC LR8 1 ; B unpack_divide ;;
+unpack_divided:
+{% endif %}
+{% for i in range(5) %}ADD LR6 LR6 LR6{% if not loop.last %} ;;{% endif %}{% endfor %} ;;
+{% if rows > 1 %}
+SET LR14 LR6 ; SET LR6 LR8 ; SET LR10 CR0 ;;
+{% for bit in range(32) %}
+{% if (out0_d1 // (2 ** bit)) % 2 %}ADD LR6 LR6 LR14 ;;{% endif %}
+{% if not loop.last %}ADD LR14 LR14 LR14 ;;{% endif %}
+{% endfor %}
+{% for bit in range(31, -1, -1) %}
+ADD LR10 LR10 LR10 ;;
+{% if (out0_d1 // (2 ** bit)) % 2 %}INC LR10 1 ;;{% endif %}
+{% endfor %}
+SUB LR6 LR6 LR10 ; SET LR8 CR0 ;;
+{% else %}
+DEC LR6 1 ; DEC LR8 1 ;;
+{% endif %}
+{% if rows > 1 %}DEC LR8 1 ;;{% endif %}
+{% for i in range(32) %}
+MULT.EE LR8 CR1 0 LR0 {{ full }} {{ s }} ; AGG.SUM.FIRST LR0 {{ cr.transpose_ds }}.L ; {% if rows > 1 %}ADD LR6 LR6 LR10{% else %}INC LR6 1{% endif %} ; INC LR8 1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.transpose_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
+{% endfor %}
+{% if rows > 1 %}SET LR10 CR0 ;; INC LR10 128 ;;{% endif %}
+SET LR14 CR0 ;; INC LR14 102 ;;
+{% endif %}
+INC LR5 1 ; DEC LR1 1 ; BNE LR1 CR1 chunk_loop ;;
 SET LR2 LR5{% if rows > 1 %} ; BLT.S LR5 {{ lr.M }} row_loop{% endif %} ;;
 HALT ;;
 {% if false %}
