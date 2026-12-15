@@ -8,6 +8,14 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
+    n = 1
+    for d in shape:
+        n *= int(d)
+    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
+    if top >= t.numel() and n == t.numel():
+        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
+        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
+        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -18,6 +26,21 @@ def _l(res, k, shape, stride, offset):
                                                          and t.storage_offset() == int(offset))):
         return t
     return _v(t, shape, stride, offset)
+
+
+def _p(t, shape):
+    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
+    if list(t.shape) == list(shape):
+        return t
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
+
+
+def _fl(t):
+    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
+    return t if t.is_floating_point() else t.float()
 
 
 def _pick(res, k):
@@ -39,11 +62,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.mul.Tensor(_v(ins[0], [1, 12, 256, 256], [786432, 65536, 256, 1], 0), 0.1767766952966369)
-    op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 12, 256, 256])}
+    r0 = aten.batch_norm.default(_v(ins[0], [1, 64, 120, 160], [1228800, 19200, 160, 1], 0), module.weight, module.bias, module.running_mean, module.running_var, False, 0.1, 0.001, True)
+    op0 = _pick(r0, 0)  # step 1
+    return {"out0": _out(op0, [1, 64, 120, 160])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    return {}
+    scale = module.weight.float() * torch.rsqrt(module.running_var.float() + 0.001)
+    bias = module.bias.float() - module.running_mean.float() * scale
+    def pack(value):
+        return value.flatten().reshape(-1, 1).expand(-1, 128).contiguous()
+
+    # Keep the leading power of two exact and encode the remainder separately.
+    def highpart(x):
+        return torch.where(x == 0, torch.zeros_like(x), torch.sign(x) * torch.exp2(torch.floor(torch.log2(x.abs()))))
+    high = highpart(scale)
+    bh = highpart(bias)
+    return {'c0': pack(high), 'c2': pack(scale - high),
+            'c1': pack(bh), 'c4': pack(bias - bh)}
