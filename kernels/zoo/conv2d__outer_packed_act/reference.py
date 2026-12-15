@@ -49,17 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 3, 224, 224], [150528, 50176, 224, 1], 0), module.op0_weight, None, [2, 2], [3, 3])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 122, 162], [1264896, 19764, 162, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 64, 112, 112], [802816, 12544, 112, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.relu.default(_v(op0, [1, 64, 120, 160], [1228800, 19200, 160, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 64, 112, 112], [802816, 12544, 112, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 64, 112, 112])}
+    return {"out0": _out(op1, [1, 64, 120, 160])}
 # ---- end of the frozen reference ----
 
 
@@ -80,29 +74,19 @@ def fold(module, **params):
         if params["bias"] and conv_bias is not None:
             bias = bias + conv_bias.double() * scale
         weight = weight * scale[:, None, None, None]
-    cout, cin, kh, kw = weight.shape
-    if cin != 3 or cout > 64:
-        blocks = (cout + 127) // 128
-        packed = weight.new_zeros((blocks, 1 + cin * kh * kw, 128))
-        for block in range(blocks):
-            start = 128 * block
-            stop = min(start + 128, cout)
-            packed[block, 0, :stop-start] = bias[start:stop]
-            packed[block, 1:, :stop-start] = weight[start:stop].permute(3, 2, 1, 0).reshape(-1, stop-start)
-        if cout <= 64:
-            values = packed[0, :, :64].double()
-            _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
-            step = torch.exp2(exp.double() - 6)
-            lead = (values / step).round().clamp(-63, 63) * step
-            packed = torch.cat((lead, (values - lead) * 64), dim=1)
-            return {'weights': torch.cat((packed, packed.new_full((1, 128), 1 / 64)))}
-        return {'weights': torch.cat((packed.flatten(0, 1), packed.new_zeros((1, 128))))}
-    values = weight.new_zeros((1 + cin * kh * kw, 64), dtype=torch.float64)
-    values[0, :cout] = bias
-    values[1:, :cout] = weight.permute(3, 2, 1, 0).reshape(-1, cout)
-    _, exp = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 6)
-    lead = (values / step).round().clamp(-63, 63) * step
-    packed = torch.cat((lead, (values - lead) * 64), dim=1)
-    return {'weights': torch.cat((packed, packed.new_full((1, 128), 1 / 64),
-                                  packed.new_zeros((2, 128))))}
+    cout, ni, kh, kw = weight.shape
+    groups = params['groups']
+    cin = params['cin']
+    taps = weight.new_zeros((kw, kh, cin, cout), dtype=torch.double)
+    outputs = cout // groups
+    for group in range(groups):
+        channels = slice(group * outputs, (group + 1) * outputs)
+        taps[:, :, group * ni:(group + 1) * ni, channels] = weight[channels].permute(3, 2, 1, 0)
+    rows = torch.cat((bias.double().reshape(1, cout), taps.reshape(-1, cout)))
+    rows = torch.nn.functional.pad(rows, (0, (-cout) % 128))
+    rows = rows.reshape(rows.shape[0], -1, 128).transpose(0, 1)
+    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exp.double() - 5)
+    high = (rows / step).round().clamp(-31, 31) * step
+    weights = torch.stack((high, rows - high), dim=2).reshape(rows.shape[0], -1, 128)
+    return {'weights': weights}

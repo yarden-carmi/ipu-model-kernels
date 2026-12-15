@@ -1,6 +1,6 @@
 [kernel]
 op = "conv2d_builtin"
-formats = ["e1", "e2"]
+formats = ["e1", "e2", "e3"]
 
 [params.act_out0]
 type = "str"
@@ -11,16 +11,18 @@ type = "bool"
 default = true
 [params.cin]
 type = "int"
-choices = [3, 64, 128, 256, 512]
-default = 3
+min = 1
+max = 512
+default = 128
 [params.cout]
 type = "int"
 min = 1
 max = 512
-default = 64
+default = 128
 [params.groups]
 type = "int"
-choices = [1]
+min = 1
+max = 512
 default = 1
 [params.h]
 type = "int"
@@ -34,14 +36,14 @@ max = 512
 default = 28
 [params.kh]
 type = "int"
-min = 3
+min = 1
 max = 7
-default = 7
+default = 3
 [params.kw]
 type = "int"
-min = 3
+min = 1
 max = 7
-default = 7
+default = 3
 [params.padding]
 type = "int"
 min = 0
@@ -57,8 +59,9 @@ choices = [1]
 default = 1
 [params.in0_d1]
 type = "int"
-choices = [3, 64, 128, 256, 512]
-default = 3
+min = 1
+max = 512
+default = 128
 [params.in0_d2]
 type = "int"
 min = 1
@@ -77,7 +80,7 @@ default = 1
 type = "int"
 min = 1
 max = 512
-default = 64
+default = 128
 [params.out0_d2]
 type = "int"
 min = 1
@@ -90,29 +93,29 @@ max = 512
 default = 14
 
 [derived]
-pitch = "ceil(cin * in0_d2 / 128)"
-blocks = "ceil(cout / 128)"
-wide = "min(1, max(cin - 3, cout - 64))"
-wr = "(1 - wide) * (4 + 3 * kh * kw) + wide * (1 + blocks * (1 + cin * kh * kw))"
-full = "halves(ds(128), 128)"
-tail = "halves(ds(1 + (out0_d1 - 1) % 128), 1 + cin * kh * kw)"
-bounds = "halves((1 - wide) * 3 * (in0_d2 - 1) + wide * ((-padding * pitch) % 65536), (1 - wide) * (in0_d3 - 1) * pitch + wide * (((kw - 1) * pitch) % 65536))"
-output_ends = "halves(((out0_d3 - 1) * stride - padding) * pitch % 65536, ((3 - 2 * wide) * ((out0_d2 - 1) * stride - padding)) % 65536)"
-xlimit = "halves((wide * in0_d3 * pitch + (1 - wide) * ((min(out0_d3, (in0_d3 + padding - kw) // stride + 1) - 1) * stride - padding) * pitch) % 65536, (wide * pitch + (1 - wide) * (ceil(padding / stride) * stride - padding) * pitch) % 65536)"
-ylimit = "halves(in0_d2, kh * cin)"
-lanes = "halves(min(cin, 128) - 2, cin)"
-oc = "halves(blocks - 1, stride * pitch)"
+ip = "ceil(in0_d2 / 128)"
+op = "ceil(cout / 128)"
+ciend = "2 + 2 * kw * kh * cin"
+full = "halves(ds(128), ds(cout - 128 * (op - 1)))"
+bounds = "halves(in0_d3, in0_d2)"
+ends = "halves(out0_d3 * stride - padding, out0_d2 * stride)"
+pitch = "halves(ceil(cin * in0_d2 / 128), ip * in0_d3)"
+xstep = "halves(stride * ceil(cin * in0_d2 / 128), 0)"
+scratch_base = "base(tmp)"
+tapstep = "halves(2 * cin, 2 * cin * kh)"
+last_ic = "cin - 1"
+last_weight = "op * ciend - 1"
 
 [inputs.in0]
-shape = ["in0_d3", "pitch", 128]
+shape = ["in0_d3", "ceil(cin * in0_d2 / 128)", 128]
 range = [-1, 1]
 [inputs.weights]
-shape = ["wr", 128]
+shape = ["op", "ciend", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d2", "out0_d3", "blocks", 128]
-[scratch.residual_tmp]
-shape = [1, 128]
+shape = ["out0_d3", "ceil(out0_d2 / 4)", "ceil(cout * 4 / 128)", 128]
+[scratch.tmp]
+shape = ["out0_d3", "ceil(out0_d2 / 4) * 4", "ceil(cout / 128)", 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"
@@ -120,13 +123,24 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 full = "CR7"
-tail = "CR8"
 bounds = "CR9"
-output_ends = "CR13"
-residual_tmp = "CR14"
-xlimit = "CR10"
-ylimit = "CR11"
-lanes = "CR12"
-oc = "CR15"
+pitch = "CR10"
+last_ic = "CR11"
+last_weight = "CR12"
+ends = "CR13"
+tapstep = "CR14"
+xstep = "CR15"
+scratch_base = "CR8"
 
 [cases.default]
+cin = 4
+cout = 4
+groups = 2
+h = 7
+w = 130
+in0_d1 = 4
+in0_d2 = 7
+in0_d3 = 130
+out0_d1 = 4
+out0_d2 = 4
+out0_d3 = 65
