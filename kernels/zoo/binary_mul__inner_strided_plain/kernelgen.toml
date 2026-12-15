@@ -1,14 +1,21 @@
-chain = ["binary", "binary"]
-chain_in = ["in0"]
+chain = ["binary"]
+chain_in = ["in0", "in1"]
 chain_out = ["out0"]
-notes = "Read channel lanes in place and write spatial lanes."
+
 [layout.in0]
 lanes = 2
 rows = [0, 1]
+
 [view.in0]
-kind = "other"
+kind = "heads"
+
+[layout.in1]
+lanes = 3
+rows = [0, 1, 2]
+
+[view.in1]
+kind = "whole"
+
 [layout.out0]
-lanes = 2
-rows = [0, 1]
-[format.c1]
-format = "e1"
+lanes = 3
+rows = [0, 1, 2]
