@@ -39,19 +39,19 @@ default = 240
 [derived]
 chunks = "ceil(in0_d2 / 128)"
 plane = "in0_d1 * chunks"
-groupstep = "16 * chunks"
-groups = "ceil(in0_d1 / 16)"
+groupstep = "chunks"
+groups = "in0_d1"
 pixels = "in0_d2 - 1"
-fullgroups = "in0_d1 // 16 - 1"
+fullgroups = "in0_d1 - 1"
 one = "ds(1)"
 full = "ds(128)"
-tail = "ds(in0_d0 * 16)"
-last = "ds(in0_d0 * max(1, in0_d1 % 16))"
+tail = "ds(in0_d0)"
+last = "ds(in0_d0)"
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d2", "ceil(out0_d1 / 16)", "ceil(out0_d0 * 16 / 128) * 128"]
+shape = ["out0_d2", "out0_d1", "ceil(out0_d0 / 128) * 128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
