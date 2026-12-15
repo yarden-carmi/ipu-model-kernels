@@ -60,12 +60,16 @@ lastcnt = "in0_d1 - 128 * ((in0_d1 - 1) // 128)"
 one = "ds(1)"
 full = "ds(128)"
 tail = "ds(lastcnt)"
+planes = "in0_d0 * in0_d1 - 1"
+outtail = "ds((min(in0_d2, 9) * in0_d3 - 1) % 128 + 1)"
+lasttail = "ds((((in0_d2 - 1) % min(in0_d2, 9) + 1) * in0_d3 - 1) % 128 + 1)"
+zero = "ds(0)"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / min(in0_d2, 128 // in0_d3))", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128) * 128"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / min(out0_d2, 9))", "ceil(out0_d3 * min(out0_d2, 9) / 1024) * 1024"]
 
 [cases.default]
 
@@ -77,3 +81,7 @@ qf_out0 = "CR5"
 tail = "CR6"
 full = "CR8"
 one = "CR10"
+planes = "LR14"
+outtail = "CR11"
+lasttail = "CR12"
+zero = "CR13"
