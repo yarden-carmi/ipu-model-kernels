@@ -1,34 +1,46 @@
-{# Gather each packed group of row positions for each input lane. #}
-{% macro gather(label, count) %}
-    SET LR6 LR4 ; SET LR7 CR0 ; LD.MULT R0 LR6 {{cr.in0}} ;;
-    DEC LR7 1 ;;
-{% for b in range(in0_d0) %}
-{% if b %}    SET LR6 LR4 ; {% for x in range(b) %}ADD LR6 LR6 {{cr.plane}} ;;{% endfor %} LD.MULT R0 LR6 {{cr.in0}} ; ADD LR6 LR6 {{cr.chunks}} ;;{% endif %}
-{% if count > 1 %}
-    SET LR14 CR0 ;;
-    INC LR14 {{count - 3}} ;;
-{{label}}_g{{b}}:
-    MULT.EE LR11 CR1 0 LR0 {{cr.one}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR7 {{cr.one}}.L ; LD.MULT R0 LR6 {{cr.in0}} ; ADD LR6 LR6 {{cr.chunks}} ; INC LR7 1 ; BLT.S LR7 LR14 {{label}}_g{{b}} ;;
+{# Gather the contiguous output stream from the un-packed input rows. #}
+{% macro group(label, count) %}
+{% set width = in0_d3 %}
+{% set total = count * width %}
+{% for r in range(4) %}
+{% set start = r * 128 %}
+{% set end = [start + 128, total] | min %}
+{% if start < end %}
+{% for y in range(count) %}
+{% set lo = [start, y * width] | max %}
+{% set hi = [end, (y + 1) * width] | min %}
+{% if lo < hi %}
+    LD.MULT R0 LR2 {{cr.in0}} ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    DEC LR4 1 ; DEC LR5 1 ;;
+{% if lo - y * width %}    INC LR4 {{lo - y * width}} ;;{% endif %}
+{% if lo - start %}    INC LR5 {{lo - start}} ;;{% endif %}
+    SET LR6 CR0 ;;
+{% if hi - lo > 1 %}
+{% if hi - y * width > 3 %}    INC LR6 {{hi - y * width - 3}} ;;{% elif hi - y * width == 2 %}    DEC LR6 1 ;;{% endif %}
+{{label}}_{{r}}_{{y}}:
+    MULT.EE LR4 CR1 0 LR0 {{cr.one}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR5 {{cr.one}}.L ; INC LR4 1 ; INC LR5 1 ; BLT.S LR4 LR6 {{label}}_{{r}}_{{y}} ;;
 {% endif %}
-    MULT.EE LR11 CR1 0 LR0 {{cr.one}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR7 {{cr.one}}.L ; INC LR7 1 ;;
+    MULT.EE LR4 CR1 0 LR0 {{cr.one}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR5 {{cr.one}}.L ; INC LR4 1 ; INC LR5 1 ;;
+{% if hi == (y + 1) * width %}    INC LR2 1 ;;{% endif %}
+{% endif %}
 {% endfor %}
-    ACTIVATE.QUANTIZE identity {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR5 ; ADD LR5 LR5 {{cr.groups}} ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR8 CR0 ; SET LR9 CR0 ;;
-group:
-    SET LR4 LR8 ; SUB LR5 LR9 {{cr.groups}} ; SET LR11 CR0 ;;
-    SET LR12 CR0 ;;
-pixel:
-{% if in0_d1 >= 64 %}
-    {{ gather('full', 64) }}
+    ACTIVATE.QUANTIZE identity {{ cr[label ~ r] }}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ;;
 {% else %}
-    {{ gather('short', in0_d1) }}
+    MULT.EE LR0 CR0 0 LR0 {{cr.one}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE identity {{cr.zero}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ;;
 {% endif %}
-    INC.MODP2 LR11 CR1 7 ; INC LR12 1 ;;
-    BNE LR11 CR0 nowrap ;;
-    INC LR4 1 ;;
-nowrap:
-    BLT.S LR12 {{cr.pixels}} pixel ;;
-    ADD LR8 LR8 {{cr.groupstep}} ;;
-    INC LR9 1 ; BLT.S LR9 {{cr.groupbound}} group ;;
+{% endfor %}
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR8 CR0 ; DEC LR1 1 ;;
+plane:
+    SET LR9 CR0 ;;
+{% set p = [in0_d2, 512 // in0_d3] | min %}
+{% if in0_d2 > p %}
+group_loop:
+    {{group('full', p)}}
+    INC LR9 1 ; BLT.S LR9 LR13 group_loop ;;
+{% endif %}
+    {{group('last', (in0_d2 - 1) % p + 1)}}
+    INC LR8 1 ; BLT.S LR8 LR14 plane ;;
     HALT ;;
