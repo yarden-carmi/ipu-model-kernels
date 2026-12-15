@@ -1,25 +1,30 @@
 [kernel]
 op = "binary_add"
-formats = ["e1"]
+formats = ["e3"]
 
 [params.broadcast]
 type = "str"
-choices = ["row"]
+choices = ["none", "scalar", "row"]
 default = "row"
+[params.const]
+type = "int"
+min = 0
+max = 1
+default = 1
 [params.op]
 type = "str"
 choices = ["add"]
 default = "add"
 [params.inner]
 type = "int"
-min = 1
+min = 0
 max = 2147483647
-default = 513
+default = 1024
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 263169
+default = 6144
 [params.in0_d0]
 type = "int"
 min = 1
@@ -29,22 +34,17 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 513
+default = 6
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 513
-[params.in1_d0]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in1_d1]
+default = 32
+[params.in0_d3]
 type = "int"
 min = 1
 max = 65536
-default = 513
+default = 32
 [params.out0_d0]
 type = "int"
 min = 1
@@ -54,43 +54,45 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 513
+default = 6
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 513
+default = 32
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 32
 
 [derived]
-groups = "ceil(in0_d2 / 128)"
-op_groups = "ceil(in1_d1 / 128)"
-planes = "in0_d0 * in0_d1"
-rows = "planes * groups"
-last_full = "groups - 2"
-last_plane = "planes - 1"
-full = "ds(128)"
-tail = "ds(in0_d2 - 128 * (groups - 1))"
+chunks = "ceil(in0_d3 / 128)"
+rows = "in0_d0 * in0_d1 * in0_d2 * chunks"
+last_row = "rows - 1"
+penultimate_row = "rows - 2"
+tail = "ds(min(in0_d3, 128))"
 
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2, 2]
-[inputs.in1]
-shape = ["op_groups", 128]
+[inputs.operand]
+shape = ["rows", 128]
 range = [-2, 2]
 [outputs.out0]
 shape = ["rows", 128]
 
-[cases.default]
-broadcast = "row"
-
 [abi]
 in0 = "CR2"
-in1 = "CR3"
+operand = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_in1 = "CR6"
+qf_operand = "CR6"
 qf_out0 = "CR7"
-last_full = "CR8"
-last_plane = "CR9"
+rows = "CR8"
+last_row = "CR9"
+penultimate_row = "CR11"
 tail = "CR10"
-full = "CR11"
+
+[cases.default]
+broadcast = "row"
