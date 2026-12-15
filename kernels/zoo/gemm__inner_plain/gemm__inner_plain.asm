@@ -1,101 +1,43 @@
-{# Broadcast each spatial input element against output-channel weights. #}
-{% macro loadw() %}LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1{% endmacro %}
-{% macro mac(scalar, first=false) %}MULT.RC.VE LR0 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if first %}.FIRST{% endif %}{% endmacro %}
-{% set packed = n <= 64 and k >= 2 and k % 2 == 0 %}
-{% set single = n > 64 and k >= 256 %}
-{# Both weight digits share one row. The high multiply prefetches the next
-   input channel into the other Ra bank; the low multiply prefetches weights. #}
-{% macro packed_pair(scalar, next_bank, last=false) %}
-    {{ mac(scalar) }}{% if not last %} ; LD.MULT {{ next_bank }} LR3 {{ cr.in0 }} ; ADD LR3 LR3 {{ cr.channel_stride }}{% endif %} ;;
-    MULT.RC.VE LR2 {{ scalar }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if not last %} ; {{ loadw() }}{% endif %}{{ caller() }} ;;
+{# Dot products are accumulated into consecutive lanes of the packed output. #}
+{% macro product(slot) %}
+    MULT.RC.VV {{ slot }} R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR2 {{ cr.full }}.L
 {% endmacro %}
-    SET LR0 CR0 ; SET LR5 CR0 ; SET LR15 CR0 ;;
-    DEC LR5 1 ;;
-{% if packed %}
-    SET LR2 CR0 ;;
-    INC LR2 64 ;; {# Start the low-digit window at the second half-row. #}
-{% endif %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR7 CR0 ;;
+    INC LR1 128 ; SET LR9 {{ cr.out0_d0 }} ; SET LR5 CR0 ;;
+    DEC LR7 1 ; DEC LR5 1 ; SET LR15 LR1 ;;
+    DEC LR15 1 ;;
 batch:
-    SET LR13 LR15 ; SET LR6 LR15 ; SET LR7 CR0 ;;
-    SET LR9 CR0 ; SET LR14 CR0 ;;
-yloop:
-    SET LR8 CR0 ;;
-xloop:
-    SET LR4 CR0 ; SET LR11 {{ cr.tiles }} ;;
-    DEC LR4 1 ;;
-tile:
-    SET LR3 LR6 ; SET LR12 {{ cr.k }} ; SET LR1 LR7 ;;
-{% if packed %}
-    ADD LR11 LR7 {{ cr.pitch }} ; SUB LR3 LR3 {{ cr.channel_stride }} ;;
-    {{ loadw() }} ;;
-    {{ mac('CR1', true) }} ; {{ loadw() }} ;;
-    {{ mac('CR1') }} ; LD.MULT R0 LR3 {{ cr.in0 }} ; ADD LR3 LR3 {{ cr.channel_stride }} ;;
-    {{ loadw() }} ; SET LR12 {{ cr.tiles }} ;;
-{% if k > 2 %}
-packed_channel:
-    {% call packed_pair('LR1', 'R1') %}{% endcall %}
-    {% call packed_pair('LR11', 'R0') %} ; DEC LR12 1 ; BNE LR12 CR1 packed_channel{% endcall %}
+    SET LR10 CR0 ; SET LR11 {{ cr.out0_d2 }} ; SET LR14 CR0 ;;
+    SET LR2 CR0 ; SET LR6 CR0 ;;
+    DEC LR10 1 ; DEC LR14 1 ;;
+feature:
+    SET LR12 LR5 ; SET LR13 {{ cr.out0_d1 }} ; LD.MULT R1 LR14 {{ cr.b }} ; INC LR14 1 ;;
+    SET LR4 LR10 ;;
+position:
+    MULT.VE LR1 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR2 {{ cr.full }}.L ; SET LR3 LR12 ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    LD.MULT R0 LR3 {{ cr.in0 }} ; INC LR3 1 ;;
+{% for j in range((k + 127) // 128) %}
+    {{ product('LR0') }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    {{ product('LR0') }}{% if not loop.last %} ; LD.MULT R0 LR3 {{ cr.in0 }} ; INC LR3 1{% else %} ; SET LR12 LR3 ; DEC LR13 1{% endif %} ;;
+{% if not loop.last %}
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
 {% endif %}
-    {% call packed_pair('LR1', 'R1') %}{% endcall %}
-    {% call packed_pair('LR11', 'R0', true) %}{% endcall %}
-{% else %}
-{% if bias %}
-{% if single %}
-    {{ loadw() }} ; DEC LR12 1 ;;
-    LD.MULT R0 LR3 {{ cr.in0 }} ;;
-    {{ mac('CR1', true) }} ; {{ loadw() }} ;;
-single_channel:
-    {{ mac('LR1') }} ; LD.MULT R0 LR3 {{ cr.in0 }} ; ADD LR3 LR3 {{ cr.channel_stride }} ;;
-    {{ loadw() }} ; DEC LR12 1 ; BNE LR12 CR1 single_channel ;;
-    {{ mac('LR1') }} ; B channel_done ;;
-{% else %}
-    {{ loadw() }} ;;
-    {{ mac('CR1', true) }} ; {{ loadw() }} ;;
-    {{ mac('CR1') }} ; LD.MULT R0 LR3 {{ cr.in0 }} ;;
-{% if k > 1 %}
-    DEC LR12 1 ;;
-biased_channel:
-    {{ loadw() }} ; ADD LR3 LR3 {{ cr.channel_stride }} ;;
-    {{ mac('LR1') }} ; {{ loadw() }} ;;
-    {{ mac('LR1') }} ; LD.MULT R0 LR3 {{ cr.in0 }} ; DEC LR12 1 ; BNE LR12 CR1 biased_channel ;;
-{% endif %}
-    {{ loadw() }} ;;
-    {{ mac('LR1') }} ; {{ loadw() }} ;;
-    {{ mac('LR1') }} ; B channel_done ;;
-{% endif %}
-{% else %}
-    INC LR4 2 ;;
-    {{ loadw() }} ;;
-    LD.MULT R0 LR3 {{ cr.in0 }} ;;
-    {{ mac('LR1', true) }} ; {{ loadw() }} ; ADD LR3 LR3 {{ cr.channel_stride }} ;;
-    {{ mac('LR1') }} ; DEC LR12 1 ;;
-{% if k == 1 %}
-    B channel_done ;;
-{% endif %}
-channel:
-    LD.MULT R0 LR3 {{ cr.in0 }} ;;
-    {{ loadw() }} ; ADD LR3 LR3 {{ cr.channel_stride }} ;;
-    {{ mac('LR1') }} ; {{ loadw() }} ;;
-    {{ mac('LR1') }} ; DEC LR12 1 ; BNE LR12 CR1 channel ;;
-{% endif %}
-{% endif %}
-{% if not packed %}
-channel_done:
-    DEC LR11 1 ;;
-    BEQ LR11 CR0 last_tile ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; B tile ;;
-last_tile:
-{% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
-    INC LR7 1 ; INC LR8 1 ;;
-    BLT.S LR7 {{ cr.pitch }} lane_ok ;;
-    SET LR7 CR0 ; INC LR6 1 ;;
-lane_ok:
-    BLT.S LR8 {{ cr.packed_width }} xloop ;;
-    INC LR9 1 ; INC LR14 1 ;;
-    BLT.S LR9 {{ cr.spatial }} next_y ;;
-    ADD LR15 LR15 {{ cr.batch_stride }} ; DEC LR10 1 ; BNE LR10 CR1 batch ;;
+{% endfor %}
+    INC LR2 1 ; SET LR4 LR10 ; BLT.S LR2 LR15 position_check ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ; SET LR2 CR0 ;;
+position_check:
+    BNE LR13 CR0 position ;;
+    ADD LR10 LR10 {{ cr.wstep }} ; DEC LR11 1 ; INC LR6 1 ;;
+    BEQ LR11 CR0 last_feature ;;
+    B pair_done ;;
+    BEQ LR2 CR0 pair_done ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.single_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ; SET LR2 CR0 ;;
+pair_done:
+    BEQ LR2 CR0 feature ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.single_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ; SET LR2 CR0 ; B feature ;;
+last_feature:
+    BEQ LR2 CR0 next_batch ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.single_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR7 ; INC LR7 1 ;;
+next_batch:
+    SET LR5 LR12 ; DEC LR9 1 ; BNE LR9 CR1 batch ;;
     HALT ;;
-next_y:
-    INC LR13 {{ (in0_d3 + 127) // 128 }} ;;
-    SET LR6 LR13 ; SET LR7 CR0 ; B yloop ;;
