@@ -62,13 +62,13 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 2, 1, 64], [128, 64, 128, 1], 0), _v(ins[1], [1, 2, 1, 64], [128, 64, 64, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[0], [1, 3, 1, 64], [192, 64, 192, 1], 0), _v(ins[1], [1, 3, 1, 64], [192, 64, 192, 1], 0))
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([_v(ins[2], [1, 2, 511, 64], [65408, 32704, 64, 1], 0), _v(op0, [1, 2, 1, 64], [128, 64, 64, 1], 0)], 2)
+    r0 = aten.cat.default([_v(ins[2], [1, 3, 1023, 64], [196416, 65472, 64, 1], 0), _v(op0, [1, 3, 1, 64], [192, 64, 64, 1], 0)], 2)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.reshape.default(_v(op1, [1, 2, 2, 512, 64], [65536, 32768, 0, 64, 1], 0), [1, 4, 512, 64])
+    r0 = aten.reshape.default(_v(op1, [1, 3, 3, 1024, 64], [196608, 65536, 0, 64, 1], 0), [1, 9, 1024, 64])
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 4, 512, 64])}
+    return {"out0": _out(op2, [1, 9, 1024, 64])}
 # ---- end of the frozen reference ----
 
 
