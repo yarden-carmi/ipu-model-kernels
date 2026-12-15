@@ -1,113 +1,99 @@
 [kernel]
 op = "gemm_builtin"
-formats = ["e1", "e2"]
-
+formats = ["e2"]
 [params.act_out0]
 type = "str"
 choices = ["relu"]
 default = "relu"
 [params.bias]
 type = "bool"
-default = true
+default = false
 [params.k]
 type = "int"
 min = 1
 max = 4096
-default = 16
+default = 768
 [params.n]
 type = "int"
 min = 1
 max = 4096
-default = 72
+default = 3072
 [params.m]
 type = "int"
 min = 1
-max = 65536
-default = 3136
+max = 2147483647
+default = 1
 [params.in0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 16
+max = 65536
+default = 1
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 56
+default = 768
 [params.in0_d3]
 type = "int"
 min = 1
-max = 128
-default = 56
+max = 65536
+default = 1
 [params.out0_d0]
 type = "int"
-choices = [1]
+min = 1
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 4096
-default = 72
+max = 65536
+default = 1
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 56
+default = 3072
 [params.out0_d3]
 type = "int"
 min = 1
 max = 65536
-default = 56
-
+default = 1
 [derived]
-pitch = "ceil(in0_d2 / (128 // in0_d3))"
-group = "(128 // in0_d3) * in0_d3"
-last = "ds((m - 1) % 128 + 1)"
-one = "ds(1)"
-blocks = "ceil(m / 128)"
-block_last = "ceil(m / 128) - 1"
-coeff_pitch = "2 * k + 2"
-k_last = "k - 1"
-super_last = "m // 896 - 1"
-plane = "ceil(k / 128)"
-group_rows = "2 * ceil(out0_d3 / 64)"
-groups = "out0_d2 // 4"
-digits = "2 + 2 * min(1, max(0, k - 128))"
-coeff_step = "digits * (ceil(k / 128) + 1)"
-bias_offset = "digits * ceil(k / 128) - 1"
-channel_last = "n - 1"
-normal_ds = "ds((4 * out0_d3 - 1) % 128 + 1)"
-tail_ds = "ds((out0_d3 * (out0_d2 % 4) - 1) % 128 + 1)"
+block_rows = "ceil(in0_d2 / 2) * ceil(2 * in0_d3 / 128)"
+chunks = "in0_d1 * block_rows"
+tiles = "ceil(n / 128)"
+rows = "m"
+last = "in0_d2 * in0_d3"
+width = "128"
 full = "ds(128)"
-empty = "ds(0)"
-
+tail = "ds((n - 1) % 128 + 1)"
+block_last_row = "block_rows"
+block_last_lane = "2 * in0_d3"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * pitch", 128]
-range = [-2, 2]
+shape = ["in0_d0 * in0_d1 * block_rows", 128]
 [inputs.coeff]
-shape = ["n * coeff_pitch", 128]
-range = [-1, 1]
+shape = ["tiles * 3 * (k + 1)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 * out0_d3 / 128)", 128]
-
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
 [abi]
 in0 = "CR2"
 coeff = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-pitch = "CR7"
-coeff_pitch = "CR8"
-k_last = "CR9"
-channel_last = "CR10"
-group = "CR11"
-super_last = "CR12"
-last = "CR13"
-one = "CR14"
-full = "CR15"
-
+chunks = "CR7"
+tiles = "CR8"
+rows = "CR9"
+last = "CR10"
+width = "CR11"
+full = "CR12"
+tail = "CR13"
+block_last_row = "CR14"
+block_last_lane = "CR15"
+k = "LR14"
 [cases.default]

@@ -74,41 +74,25 @@ def fold(module, **params):
         weight = module.weight.double().reshape(n, k)
         bias = getattr(module, "bias", None)
 
-    rows = weight.new_zeros((n, 2 * k + 2, 128))
-    for channel in range(n):
-        values = weight[channel]
-        for part in range(2):
-            _, exponent = torch.frexp(values.abs())
-            step = torch.ldexp(torch.ones_like(exponent), exponent - 5)
-            coarse = torch.round(values / step) * step
-            rows[channel, 2 + part::2, :] = coarse[:, None]
-            values = values - coarse
-        if params.get("bias") and bias is not None:
-            value = bias[channel]
-            for part in range(2):
-                _, exponent = torch.frexp(value.abs())
-                step = torch.ldexp(torch.ones_like(exponent), exponent - 4)
-                coarse = torch.round(value / step) * step
-                rows[channel, part, :] = coarse
-                value = value - coarse
-    return {"coeff": rows.reshape(-1, 128).numpy()}
-
-    chunks = (k + 127) // 128
-    digits = 4 if k > 128 else 2
-    rows = weight.new_zeros((n, digits * (chunks + 1), 128))
-    values = torch.nn.functional.pad(weight, (0, 128 * chunks - k)).reshape(n, chunks, 128)
-    for part in range(digits):
-        _, exponent = torch.frexp(values.abs().amax(dim=-1, keepdim=True))
-        step = torch.ldexp(torch.ones_like(exponent), exponent - (6 if k <= 128 else 5))
-        coarse = torch.round(values / step) * step
-        rows[:, part:digits * chunks:digits] = coarse
-        values = values - coarse
+    values = weight.new_zeros((n, k + 1))
+    values[:n, :k] = weight
     if params.get("bias") and bias is not None:
-        values = bias.double().reshape(n)
-        for part in range(digits):
-            _, exponent = torch.frexp(values.abs())
-            step = torch.ldexp(torch.ones_like(exponent), exponent - 4)
-            coarse = torch.round(values / step) * step
-            rows[:, digits * chunks + part, :] = coarse[:, None]
-            values = values - coarse
+        values[:n, k] = bias.double().reshape(n)
+    values = torch.nn.functional.pad(values, (0, 0, 0, (-n) % 128))
+    values = values.reshape(-1, 128, k + 1).permute(0, 2, 1).contiguous()
+    values = torch.cat((values[:, -1:, :], values[:, :-1, :]), dim=1)
+    digits = 3
+    rows = weight.new_zeros((values.shape[0], digits * (k + 1), 128))
+    for part in range(digits):
+        _, exponent = torch.frexp(values.abs())
+        # Use the mantissa shared by e2/e3, and respect the e2 row's
+        # subnormal grid. Recompute if rounding crosses a power of two.
+        row_exp = exponent.masked_fill(values == 0, -1022).amax(dim=-1, keepdim=True)
+        step = torch.ldexp(torch.ones_like(values), torch.maximum(exponent - 5, row_exp - 8))
+        coarse = torch.round(values / step) * step
+        _, rounded_exp = torch.frexp(coarse.abs().amax(dim=-1, keepdim=True))
+        step = torch.ldexp(torch.ones_like(values), torch.maximum(exponent - 5, rounded_exp - 8))
+        coarse = torch.round(values / step) * step
+        rows[:, part::digits, :] = coarse
+        values = values - coarse
     return {"coeff": rows.reshape(-1, 128).numpy()}
