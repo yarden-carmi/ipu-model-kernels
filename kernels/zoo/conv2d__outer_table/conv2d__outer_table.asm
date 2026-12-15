@@ -76,9 +76,6 @@ advance_x{{x}}:
 {# A complete horizontal window needs no per-tap coordinate checks.
    Advance the input pointer alongside the last digit of each tap. #}
 {% macro horizontal_window() %}
-{% if not center %}
-    LD.MULT R0 LR9 {{cr.weights}} ;;
-{% endif %}
 {% for x in range(kw) %}
     LD.MULT.CYCLIC LR15 {{cr.in0}} LR0 ;;
 {% for d in range(digits) %}
@@ -239,7 +236,7 @@ ky:
 {% endif %}
 {% if full_window %}
     BLT.S LR6 CR0 edge_x ;;
-    BGE.S LR6 {{cr.window_end}} edge_x ;;
+    BGE.S LR6 {{cr.window_end}} edge_x ; LD.MULT R0 LR9 {{cr.weights}} ;;
     {{horizontal_window()}}
 edge_x:
 {% endif %}
@@ -279,14 +276,12 @@ tail:
     {{stage(cr.data_sizes ~ '.H')}}
 {% if short_sweep %}
     INC LR1 1 ; INC LR6 {{stride}} ; INC LR8 {{stride * ib}} ;;
-    ADD LR1 LR1 {{cr.pitch}}.H ;;
     BLT.S LR6 {{cr.output_dims}}.H pixel ;;
 {% else %}
     INC LR1 1 ; INC LR6 {{stride}} ; INC LR8 {{stride * ib}} ;;
-    ADD LR1 LR1 {{cr.pitch}}.H ;;
     BLT.S LR6 {{cr.output_dims}}.H pixel ;;
 {% endif %}
-    SUB LR1 LR1 {{cr.tapstep}}.H ; INC LR5 {{stride}} ; ADD LR4 LR4 {{cr.pitch}}.L ;;
+    INC LR5 {{stride}} ; ADD LR4 LR4 {{cr.pitch}}.L ;;
 {% if stride == 2 %}ADD LR4 LR4 {{cr.pitch}}.L ;;{% endif %}
     BLT.S LR5 {{cr.output_dims}}.L row ;;
     HALT ;;
