@@ -45,7 +45,8 @@ max = 16384
 default = 16
 [params.out0_d2]
 type = "int"
-choices = [1]
+min = 1
+max = 65535
 default = 1
 [params.out0_d3]
 type = "int"
@@ -56,6 +57,10 @@ cb = "ceil(in0_d1 / 128)"
 cbm1 = "ceil(in0_d1 / 128) - 1"
 nm1 = "n - 1"
 nm2 = "max(0, n - 2)"
+channel_last = "out0_d1 - 1"
+step = "in0_d1 * in0_d1"
+wrap = "in0_d1 * in0_d2 - 1"
+threshold = "in0_d2 - in0_d1"
 # Encode the reciprocal as an unsigned E1 MULT scalar with its own exponent.
 shift = "min(1, (n-1)//1) + min(1, (n-1)//2) + min(1, (n-1)//4) + min(1, (n-1)//8) + min(1, (n-1)//16) + min(1, (n-1)//32) + min(1, (n-1)//64) + min(1, (n-1)//128) + min(1, (n-1)//256) + min(1, (n-1)//512) + min(1, (n-1)//1024) + min(1, (n-1)//2048) + min(1, (n-1)//4096) + min(1, (n-1)//8192) + min(1, (n-1)//16384) + min(1, (n-1)//32768)"
 factor = "1 + min(1, (n-1)//1) + 2*min(1, (n-1)//2) + 4*min(1, (n-1)//4) + 8*min(1, (n-1)//8) + 16*min(1, (n-1)//16) + 32*min(1, (n-1)//32) + 64*min(1, (n-1)//64) + 128*min(1, (n-1)//128) + 256*min(1, (n-1)//256) + 512*min(1, (n-1)//512) + 1024*min(1, (n-1)//1024) + 2048*min(1, (n-1)//2048) + 4096*min(1, (n-1)//4096) + 8192*min(1, (n-1)//8192) + 16384*min(1, (n-1)//16384) + 32768*min(1, (n-1)//32768)"
@@ -63,10 +68,12 @@ mantissa = "(256 * factor + n) // (2 * n) - 128"
 inv = "65536 + 256 * (127 - shift + mantissa // 128) + mantissa % 128"
 valid = "ds(128)"
 lastv = "ds(in0_d1 - 128 * (ceil(in0_d1 / 128) - 1))"
+outrows = "4 * ceil(2 * out0_d1 / 512) - 1"
+empty = "ds(0)"
 [inputs.in0]
-shape = ["n", "cb * 128"]
+shape = ["in0_d0 * in0_d2 * in0_d3", "cb * 128"]
 [outputs.out0]
-shape = ["cb", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d3 / 2)", "ceil(2 * out0_d1 / 512) * 512"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -74,12 +81,14 @@ inv = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 n = "CR7"
-cb = "CR8"
-cbm1 = "CR9"
 valid = "CR15"
-lastv = "CR14"
 nm1 = "CR11"
 nm2 = "CR12"
+cb = "CR8"
+cbm1 = "CR9"
+lastv = "CR14"
+outrows = "CR10"
+empty = "CR13"
 [golden]
 tolerance = { e1 = "NX8_STEP", e2 = "NX8_STEP" }
 [cases.default]
