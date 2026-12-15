@@ -49,11 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [4, 64, 192], [12288, 192, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 1500, 2048], [3072000, 2048, 1], 0))
+    r0 = aten.silu.default(_v(op0, [4, 64, 384], [24576, 384, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1500, 2048])}
+    return {"out0": _out(op1, [4, 64, 384])}
 # ---- end of the frozen reference ----
 
 
@@ -69,4 +69,4 @@ def fold(module, **params):
     digits = torch.stack((hi, rows - hi), dim=2).reshape(-1, 128)
     lower = -3 if params['act_out0'] in ('hardswish', 'hardsigmoid') else -15.75
     return {"w": torch.nn.functional.pad(digits, (0, 0, 0, 1)),
-            "neg": torch.tensor([lower, 0, 0, 0])[:, None].expand(-1, 128)}
+            "neg": torch.tensor([lower, -31 / 512, 1 / 256, 1 / 32])[:, None].expand(-1, 128)}

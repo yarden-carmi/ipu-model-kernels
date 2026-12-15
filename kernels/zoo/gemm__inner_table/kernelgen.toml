@@ -9,7 +9,7 @@ kind = "whole"
 [layout.out0]
 lanes = 2
 rows = [0, 1]
-pack = 16
+pack = 256
 [lut.out0]
 range_mode = 2
 range_exp = 4
