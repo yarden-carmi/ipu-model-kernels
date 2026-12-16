@@ -2,41 +2,46 @@
 op = "bmm__binary_mul_scalar"
 formats = ["e2"]
 [params]
-s0_b = {type="int", min=1, max=512, default=12}
-s0_k = {type="int", min=2, max=4096, default=64}
-s0_m = {type="int", min=1, max=128, default=50}
-s0_n = {type="int", min=1, max=128, default=50}
+s0_b = {type="int", min=1, max=512, default=9}
+s0_k = {type="int", min=4, max=64, multiple_of=2, default=64}
+s0_m = {type="int", min=1, max=512, default=1}
+s0_n = {type="int", min=128, max=65536, multiple_of=128, default=512}
 s1_broadcast = {type="str", choices=["scalar"], default="scalar"}
 s1_const = {type="int", min=1, max=1, default=1}
 s1_inner = {type="int", min=0, max=65535, default=0}
-s1_numel = {type="int", min=1, max=2147483647, default=30000}
+s1_numel = {type="int", min=1, max=2147483647, default=4608}
 s1_op = {type="str", choices=["mul"], default="mul"}
 in0_d0 = {type="int", min=1, max=1, default=1}
-in0_d1 = {type="int", min=1, max=128, default=50}
-in0_d2 = {type="int", min=1, max=65535, default=768}
+in0_d1 = {type="int", min=1, max=512, default=9}
+in0_d2 = {type="int", min=1, max=1, default=1}
+in0_d3 = {type="int", min=1, max=32, default=32}
+in0_d4 = {type="int", min=2, max=2, default=2}
 in1_d0 = {type="int", min=1, max=1, default=1}
-in1_d1 = {type="int", min=1, max=128, default=50}
-in1_d2 = {type="int", min=1, max=65535, default=768}
+in1_d1 = {type="int", min=1, max=512, default=9}
+in1_d2 = {type="int", min=1, max=512, default=512}
+in1_d3 = {type="int", min=1, max=64, default=64}
 out0_d0 = {type="int", min=1, max=1, default=1}
-out0_d1 = {type="int", min=1, max=512, default=12}
-out0_d2 = {type="int", min=1, max=128, default=50}
-out0_d3 = {type="int", min=1, max=128, default=50}
+out0_d1 = {type="int", min=1, max=512, default=9}
+out0_d2 = {type="int", min=1, max=1, default=1}
+out0_d3 = {type="int", min=1, max=512, default=512}
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "ceil(in0_d1/128)*128"]
+shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d4", "ceil(in0_d3/128)*128"]
 range = [-1, 1]
 [inputs.in1]
-shape = ["in1_d0", "in1_d2", "ceil(in1_d1/128)*128"]
+shape = ["in1_d0", "in1_d1", "in1_d3", "ceil(in1_d2/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d3", "out0_d1", "ceil(out0_d2/128)*128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
 [scratch.tmp]
 shape = [1, 128]
 [derived]
-ds = "ds(s0_m)"
+ds = "ds((s0_n-1)%128+1)"
 scale = "constant(0, 124, 1, 1)"
 blast = "s0_b - 1"
 nlast = "s0_n - 1"
-klast = "s0_k - 2"
+pairs = "s0_k / 2"
+tiles = "ceil(s0_n/128)"
+skip = "(s0_k-1)*ceil(s0_n/128)"
 [abi]
 in0 = "CR2"
 in1 = "CR3"
@@ -49,7 +54,7 @@ s0_k = "CR9"
 s0_n = "CR10"
 qf_in0 = "CR11"
 qf_out0 = "CR12"
-blast = "CR13"
-nlast = "CR14"
-klast = "CR15"
+pairs = "CR13"
+tiles = "CR14"
+skip = "CR15"
 [cases.default]
