@@ -1,88 +1,101 @@
 [kernel]
-op = "binary_add"
-formats = ["e2"]
+op = "binary_add_row"
+formats = ["e3"]
 
 [params.broadcast]
 type = "str"
-choices = ["none"]
-default = "none"
-[params.inner]
-type = "int"
-min = 0
-max = 0
-default = 0
+choices = ["row"]
+default = "row"
 [params.op]
 type = "str"
 choices = ["add"]
 default = "add"
+[params.inner]
+type = "int"
+min = 1024
+max = 1024
+default = 1024
 [params.numel]
 type = "int"
 min = 1
-max = 16777216
-default = 24576
+max = 2147483647
+default = 4096
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1024
+max = 65536
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 3
+max = 65536
+default = 4
 [params.in0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 128
+max = 65536
+default = 1
+[params.in0_d3]
+type = "int"
+min = 1024
+max = 1024
+default = 1024
 [params.in1_d0]
 type = "int"
 min = 1
-max = 1024
+max = 65536
 default = 1
 [params.in1_d1]
 type = "int"
 min = 1
-max = 16384
-default = 3
+max = 65536
+default = 1
 [params.in1_d2]
 type = "int"
 min = 1
-max = 16384
-default = 128
+max = 65536
+default = 1
+[params.in1_d3]
+type = "int"
+min = 1024
+max = 1024
+default = 1024
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1024
+max = 65536
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 16384
-default = 9
+max = 65536
+default = 4
 [params.out0_d2]
 type = "int"
 min = 1
-max = 16384
-default = 128
+max = 65536
+default = 1
+[params.out0_d3]
+type = "int"
+min = 1024
+max = 1024
+default = 1024
 
 [derived]
-tail = "ds(128)"
-tail_last = "ds(out0_d2 % 128)"
-ngroup_m1 = "out0_d0 * out0_d1 - 1"
-nbatch = "in0_d1"
-nbatch_m1 = "in0_d1 - 1"
-rowlast = "out0_d2 - 1"
-neg1 = "-1"
+chunks = "ceil(in0_d3 / 128)"
+rows = "in0_d0 * in0_d1 * in0_d2 * chunks"
+last_row = "rows - 1"
+penultimate_row = "rows - 2"
+tail = "ds(min(in0_d3, 128))"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2"]
+shape = ["rows", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "in1_d1", "in1_d2"]
+shape = ["chunks", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2"]
+shape = ["rows", 128]
 
 [abi]
 in0 = "CR2"
@@ -92,12 +105,8 @@ qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
 tail = "CR10"
-tail_last = "CR9"
-ngroup_m1 = "CR8"
-nbatch = "CR11"
-nbatch_m1 = "CR12"
-rowlast = "CR13"
-neg1 = "CR14"
+last_row = "CR9"
+penultimate_row = "CR11"
 
 [cases.default]
-formats = ["e2"]
+broadcast = "row"
