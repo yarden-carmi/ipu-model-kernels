@@ -10,9 +10,6 @@ n = {type="int", min=1, max=4194176, default=256}
 in0_d0 = {type="int", min=1, max=2147483647, default=1}
 in0_d1 = {type="int", min=1, max=2147483647, default=256}
 in0_d2 = {type="int", min=1, max=4194176, default=384}
-in1_d0 = {type="int", min=1, max=2147483647, default=1}
-in1_d1 = {type="int", min=1, max=4194176, default=256}
-in1_d2 = {type="int", min=1, max=2147483647, default=384}
 out0_d0 = {type="int", min=1, max=2147483647, default=1}
 out0_d1 = {type="int", min=1, max=32767, default=12}
 out0_d2 = {type="int", min=1, max=2147483647, default=256}
@@ -22,33 +19,29 @@ out0_d3 = {type="int", min=1, max=4194176, default=256}
 shape = ["in0_d0", "in0_d1", "arows*128"]
 range = [-1, 1]
 
-[inputs.in1]
-shape = ["in1_d0", "in1_d1", "ceil(in1_d2/128)*128"]
-range = [-1, 1]
-
 [outputs.out0]
 shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2/128)", "128"]
 
 [scratch.packed]
-shape = ["b*n", 128]
+shape = [128]
 
 [derived]
 k_tail16 = "k%16"
 fast_k = "64"
 dsfull = "ds(64) + ds((n-1)%64+1)*65536"
 outds = "ds(128) + ds((m-1)%128+1)*65536"
-dotds = "ds(k)"
-brows = "ceil(in1_d2/128)"
+dotds = "ds(k) + ds(1)*65536"
+brows = "ceil(in0_d2/128)"
 arows = "ceil(in0_d2/128)"
 rowsteps = "arows + 65536*brows"
 tiles = "ceil(n/128)"
 features = "out0_d1*k"
 agap = "min(1,in0_d0-1)*in0_d1*arows-features//128"
-bgap = "min(1,in1_d0-1)*in1_d1*ceil(in1_d2/128)-features//128"
+keyoffset = "features//128"
 
 [abi]
 in0 = "CR2"
-in1 = "CR3"
+keyoffset = "CR3"
 out0 = "CR4"
 b = "CR5"
 k = "CR6"
@@ -57,7 +50,6 @@ n = "CR8"
 rowsteps = "CR9"
 outds = "CR10"
 qf_in0 = "CR11"
-qf_in1 = "CR12"
 qf_out0 = "CR13"
 dotds = "CR14"
 packed = "CR15"
@@ -70,9 +62,6 @@ n = 256
 in0_d0 = 1
 in0_d1 = 256
 in0_d2 = 384
-in1_d0 = 1
-in1_d1 = 256
-in1_d2 = 384
 out0_d0 = 1
 out0_d1 = 12
 out0_d2 = 256
