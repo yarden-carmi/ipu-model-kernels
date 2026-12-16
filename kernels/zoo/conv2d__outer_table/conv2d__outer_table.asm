@@ -375,7 +375,8 @@ pack_begin:
     {{number('LR14', out0_d3 // 2)}}
 pack_pairs:
     {{output_group('pair', 2)}}
-    INC LR9 {{2 * ob}} ; DEC LR14 1 ; BNE LR14 CR1 pack_pairs ;;
+    {{number('LR11', 2 * ob)}}
+    ADD LR9 LR9 LR11 ; DEC LR14 1 ; BNE LR14 CR1 pack_pairs ;;
 {% endif %}
 {% if out0_d3 % 2 %}
     {{output_group('last', 1)}}
@@ -392,7 +393,7 @@ transpose_channel:
 transpose_row:
     MULT.EE LR0 CR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; SET LR5 CR0 ;;
     DEC LR5 1 ;;
-{% set op = 9 if out0_d3 == 14 else 1 %}
+{% set op = 9 if out0_d3 == 14 else 4 if out0_d3 == 32 else 1 %}
 {% for slot in range(op) %}
     {{number('LR7', out0_d2)}}
     BGE.S LR9 LR7 transpose_store ; SET LR6 LR12 ;;
