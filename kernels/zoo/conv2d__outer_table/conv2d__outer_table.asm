@@ -25,9 +25,18 @@
 
 {% macro number(reg, n) %}
     SET {{reg}} CR0 ;;
+{% if n > 8160 %}
+{% for i in range(16) %}
+{% if n >= 2 ** (15-i) %}
+    ADD {{reg}} {{reg}} {{reg}} ;;
+{% if (n // (2 ** (15-i))) % 2 %}    INC {{reg}} 1 ;;{% endif %}
+{% endif %}
+{% endfor %}
+{% else %}
 {% for i in range((n + 254) // 255) %}
     INC {{reg}} {{[255, n - 255*i]|min}} ;;
 {% endfor %}
+{% endif %}
 {% endmacro %}
 
 {% macro xstep(reg, multiplier=1) %}
@@ -404,7 +413,8 @@ transpose_y_{{slot}}:
     MULT.EE {{'LR2' if dw else 'LR0'}} CR1 0 LR0 {{ds}} {{iq}} ; AGG.SUM{{'.FIRST' if loop.first else ''}} LR5 {{cr.one_ds}}.L {% if loop.first %}; INC LR5 1{% endif %}{% if not loop.last %}; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmpout}}{% endif %} ;;
 {% endfor %}
     INC LR9 1 ;;
-{% for i in range((stage_digits * ob * out0_d3 + 254) // 255) %}    INC LR12 {{[255, stage_digits * ob * out0_d3 - 255*i]|min}} ;;{% endfor %}
+    {{number('LR7', stage_digits * ob * out0_d3)}}
+    ADD LR12 LR12 LR7 ;;
 {% endfor %}
 transpose_store:
     SET LR13 LR12 ;;
