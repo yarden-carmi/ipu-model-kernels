@@ -4,22 +4,22 @@ formats = ["e2"]
 
 [params.broadcast]
 type = "str"
-choices = ["row"]
-default = "row"
+choices = ["none"]
+default = "none"
 [params.inner]
 type = "int"
-min = 128
-max = 1048576
-default = 16384
+min = 0
+max = 0
+default = 0
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
 [params.numel]
 type = "int"
-min = 128
-max = 1073741824
-default = 98304
+min = 1
+max = 2147483647
+default = 71680
 [params.in0_d0]
 type = "int"
 min = 1
@@ -28,18 +28,13 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 512
-default = 6
+max = 128
+default = 128
 [params.in0_d2]
 type = "int"
 min = 1
-max = 1024
-default = 128
-[params.in0_d3]
-type = "int"
-min = 128
-max = 128
-default = 128
+max = 4096
+default = 560
 [params.in1_d0]
 type = "int"
 min = 1
@@ -48,18 +43,13 @@ default = 1
 [params.in1_d1]
 type = "int"
 min = 1
-max = 1
-default = 1
+max = 128
+default = 128
 [params.in1_d2]
 type = "int"
 min = 1
-max = 1024
-default = 128
-[params.in1_d3]
-type = "int"
-min = 128
-max = 128
-default = 128
+max = 4096
+default = 560
 [params.out0_d0]
 type = "int"
 min = 1
@@ -68,35 +58,31 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 512
-default = 6
+max = 128
+default = 128
 [params.out0_d2]
 type = "int"
 min = 1
-max = 1024
-default = 128
-[params.out0_d3]
-type = "int"
-min = 128
-max = 128
-default = 128
+max = 4096
+default = 560
 
 [derived]
 full = "ds(128)"
-hstep = "in0_d2"
-lastg = "in0_d2 - 1"
-lastc = "in0_d1 - 1"
-wrap = "(in0_d1 - 1) * in0_d2 - 1"
-wrapc = "in0_d1 * in0_d2 - 1"
+chunks = "ceil(in0_d2 / 128)"
+groups = "in0_d0 * in0_d1"
+fullcnt = "chunks - 1"
+fullm1 = "chunks - 2"
+tailds = "ds(in0_d2 - 128 * (chunks - 1))"
+rows = "groups * chunks"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2", 128]
+shape = ["rows", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * in1_d2", 128]
+shape = ["rows", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2", 128]
+shape = ["rows", 128]
 
 [cases.default]
 
@@ -107,8 +93,7 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR14"
-hstep = "CR8"
-lastg = "CR11"
-lastc = "CR12"
-wrap = "CR9"
-wrapc = "CR10"
+groups = "CR11"
+fullcnt = "CR13"
+fullm1 = "CR10"
+tailds = "CR12"
