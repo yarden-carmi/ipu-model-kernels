@@ -6,7 +6,7 @@
 {% set ip = (9 * in0_d3 + 127) // 128 + 4 %}
 {% set ob = (cout + 127) // 128 %}
 {% set nd = 2 %}
-{% set wd = 2 if groups == cin == cout else 6 %}
+{% set wd = 2 if groups == cin == cout else 4 %}
 {% macro adjust(r,n) %}
 {% for i in range(0,n|abs,255) %}
     {{'INC' if n > 0 else 'DEC'}} {{r}} {{[255,n|abs-i]|min}} ;;
@@ -54,21 +54,21 @@ input_x_done_{{b}}_{{y}}:
     LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
 ic_{{b}}_{{y}}:
     MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ; BGE.S LR11 {{cr.last_ic}}.L tail_{{b}}_{{y}} ;;
-    {% if wd == 6 %}
+    {% if wd > 2 %}
     {# The residual uses the old R0, while the next channel loads into R0. #}
     MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
     MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
-    {% for i in range(2) %}
+    {% for i in range(wd - 4) %}
     MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
     {% endfor %}
     {% endif %}
     MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ; INC LR11 1 ; INC LR9 1 ; BLT.S LR9 LR12 ic_{{b}}_{{y}} ;;
     SET LR9 CR0 ; INC LR10 1 ; LD.MULT R0 LR10 {{cr.in0}} ; B ic_{{b}}_{{y}} ;;
 tail_{{b}}_{{y}}:
-    {% if wd == 6 %}
+    {% if wd > 2 %}
     MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
     MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
-    {% for i in range(2) %}
+    {% for i in range(wd - 4) %}
     MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
     {% endfor %}
     {% endif %}
@@ -95,10 +95,10 @@ output_block:
     SET LR6 LR4 ; SET LR7 LR15 ;;
     LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
-    {% if wd == 6 %}
+    {% if wd > 2 %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
-    {% for i in range(2) %}
+    {% for i in range(wd - 4) %}
     MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
     {% endfor %}
     {% endif %}
@@ -214,9 +214,9 @@ width_start:
     INC LR10 128 ;;
     SET LR11 CR0 ; SET LR12 CR0 ; SET LR14 CR0 ;;
     SET LR15 CR0 ;;
-    {{adjust('LR11', out0_d2)}}
-    {{adjust('LR12', out0_d3)}}
-    {{adjust('LR14', (out0_d3 + 127) // 128)}}
+    {{adjust('LR11', out0_d3)}}
+    {{adjust('LR12', out0_d2)}}
+    {{adjust('LR14', (4 * out0_d2 + 127) // 128)}}
     {{adjust('LR15', cout)}}
 width_channel:
     SET LR4 CR0 ; SET LR8 LR2 ;;
@@ -234,7 +234,7 @@ width_pixel:
     INC LR8 1 ; LD.MULT R0 LR8 {{cr.tmp}} ;;
     MULT.EE LR6 CR1 0 LR0 {{ds}} {{cr.output_dims}}.H ; AGG.SUM LR9 {{cr.last_ic}}.H ;;
     {% endfor %}
-    {{adjust('LR8', out0_d2 * ob * nd - 1)}}
+    {{adjust('LR8', ob * nd - 1)}}
     SET LR0 LR9 ;;
     {% else %}
     {{adjust('LR8', ob)}}
@@ -248,16 +248,10 @@ width_pixel:
     MULT.EE LR0 CR0 0 LR0 {{ds}} {{cr.gather_limits}}.H ; ACC.ADD.FIRST ;;
 width_not_full:
     BLT.S LR7 LR12 width_pixel ;;
-    {# LR7 = out0_d3 here: undo one column's advance per trip, then add the group step. #}
-width_rewind:
-    {{adjust('LR8', -out0_d2 * ob * nd)}}
-    DEC LR7 1 ;;
-    BNE LR7 CR0 width_rewind ;;
-    {{adjust('LR8', ob * nd)}}
     INC LR4 1 ; INC LR5 1 ;;
     BGE.S LR4 LR11 width_end_group ;;
     SET LR0 CR0 ;;
-    {{adjust('LR0', 1)}}
+    {{adjust('LR0', 4)}}
     BLT.S LR5 LR0 width_row ;;
 width_end_group:
     BLT.S LR9 CR0 width_pad ;;
