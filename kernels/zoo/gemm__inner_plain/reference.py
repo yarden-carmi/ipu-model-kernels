@@ -62,21 +62,23 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1214, 3072], [3729408, 3072, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 1, 576], [576, 576, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 1214, 768], [932352, 768, 1], 0), _v(ins[1], [1, 1214, 768], [932352, 768, 1], 0))
+    r0 = aten.mul.Tensor(_v(ins[1], [1, 1, 1536], [1536, 1536, 1], 0), _v(op0, [1, 1, 1536], [1536, 1536, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 1214, 768])}
+    return {"out0": _out(op1, [1, 1, 1536])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Store each channel's broadcast bias followed by its K rows."""
+    """Store the weight per 128-wide output tile: each tile's K rows (K padded to whole chunks of 128, zero
+    rows past K), each row the 128 outputs' weights for one k; then one zero row."""
     weight = module.weight.detach().double()
     n, k = weight.shape
-    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
-    data = torch.cat((bias[:, None], weight), dim=1)
-    data = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = data.reshape(-1, 128, k + 1).transpose(1, 2).reshape(-1, 128)
-    return {"w": torch.nn.functional.pad(rows, (0, 0, 0, 1)).float()}
+    kp = -(-k // 128) * 128
+    np_ = -(-n // 128) * 128
+    data = torch.nn.functional.pad(weight, (0, kp - k, 0, np_ - n))
+    data = data.reshape(np_ // 128, 128, kp).transpose(1, 2).reshape(-1, 128)
+    data = torch.cat((data, data.new_zeros(1, 128)), dim=0)
+    return {"w": data.float()}
