@@ -62,19 +62,15 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1, 576], [576, 576, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1, 96], [96, 96, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.mul.Tensor(_v(ins[1], [1, 1, 1536], [1536, 1536, 1], 0), _v(op0, [1, 1, 1536], [1536, 1536, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 1, 1536])}
+    return {"out0": _out(op0, [1, 1, 4104])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Transposed weights in 128-output tiles (no bias)."""
-    k, n = int(params["s0_k"]), int(params["s0_n"])
+    """One row of 128 lanes per output: the weight row along k (zero past k), plus one zero row of padding."""
+    k, n = int(params["k"]), int(params["n"])
     w = module.weight.detach().reshape(n, k).double()
-    data = torch.nn.functional.pad(w, (0, 0, 0, (-n) % 128))
-    rows = data.reshape(-1, 128, k).transpose(1, 2)
-    return {"w": rows.reshape(-1, 128).float()}
+    data = torch.nn.functional.pad(w, (0, 128 - k, 0, 1))
+    return {"w": data.float()}
