@@ -23,8 +23,9 @@ k_chunk_{{ j }}:
     {{ mac(not loop.last, 'LR13' if count == 128 else 'LR14') }} ;;
 {% endfor %}
     INC LR7 1 ; LD.MULT R0 LR7 {{ cr.in1 }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; LD.MULT R0 LR7 {{ cr.c }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.t }} LR7 ;;
+    LD.MULT.CYCLIC LR7 {{ cr.t }} LR0 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;;
 {% if s0_n % 128 %}
     BEQ LR11 CR1 last ;;
 {% endif %}
