@@ -36,14 +36,9 @@ default = 1
 [params.in0_d2]
 type = "int"
 min = 1
-max = 65536
+max = 4096
 default = 768
 [params.out0_d0]
-type = "int"
-min = 1
-max = 65536
-default = 1
-[params.in0_d3]
 type = "int"
 min = 1
 max = 65536
@@ -56,44 +51,45 @@ default = 1
 [params.out0_d2]
 type = "int"
 min = 1
-max = 65536
+max = 4096
 default = 3072
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 1
+
 [derived]
-blocks = "ceil(in0_d3 / 128)"
-channel_stride = "in0_d2 * blocks"
-input_rows = "in0_d0 * in0_d1 * channel_stride"
-out_rows = "ceil(4 * out0_d2 / 128)"
-height = "out0_d2"
-width = "out0_d3"
-one = "halves(ds(1), ds(0))"
-full_pair = "halves(ds(128), 128)"
-tail_pair = "halves(ds((4 * out0_d2 - 1) % 128 + 1), (4 * out0_d2 - 1) % 128 + 1)"
+tiles = "ceil(n / 128)"
+rows = "out0_d0 * out0_d1"
+chunks = "ceil(k / 128)"
+end = "(k - 1) % 128"
+full = "ds(128)"
+tail = "ds((n - 1) % 128 + 1)"
+full_end = "127"
+stride = "in0_d0 * chunks"
+
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
-[inputs.coeff]
-shape = ["n * 3 * (k + 1)", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
+[inputs.w]
+shape = ["tiles * (k + 1)", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d3 / 4) * ceil(4 * out0_d2 / 128)", 128]
-[scratch.tmp]
-shape = ["3 * channel_stride", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+
 [abi]
 in0 = "CR2"
-coeff = "CR3"
+w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-tmp = "CR7"
-channel_stride = "CR8"
-height = "CR9"
-width = "CR10"
-out_rows = "CR11"
-one = "CR12"
-full_pair = "CR13"
-blocks = "CR14"
-tail_pair = "CR15"
+tiles = "CR7"
+full = "CR8"
+tail = "CR9"
+chunks = "CR10"
+end = "CR11"
+in0_d1 = "CR12"
+full_end = "CR13"
+rows = "CR14"
+stride = "CR15"
+
 [cases.default]
+k = 768
+n = 3072
+m = 1
+bias = false
+act_out0 = "relu"
