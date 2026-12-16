@@ -62,18 +62,13 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [2, 2, 8, 8, 192], [16, 1, 32, 2, 256], 0).reshape([4, 64, 192]), [192], module.weight, module.bias)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 4096, 128], [524288, 1, 4096], 0), [128], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [4, 64, 192])}
+    return {"out0": _out(op0, [1, 4096, 128])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Split the affine parameters and reciprocal into NX8 residual pieces.
-
-    Constants follow the logical channel order. Only the last constant
-    chunk is padded; the output is packed after normalization.
-    """
     channels = params["channels"]
     def split(values, bits=4):
         values = values.reshape(-1, 128)
@@ -94,4 +89,4 @@ def fold(module, **params):
     middle = split(crow[1:])
     return {"gamma": affine(module.weight), "beta": affine(module.bias),
             "epsilon": torch.cat((torch.tensor([params["eps"], 1.0, 1.5])[:, None].expand(-1, 128),
-                                   crow[:1], middle[:1], split(middle[1:])))}
+                                  crow[:1], middle[:1], split(middle[1:])))}
