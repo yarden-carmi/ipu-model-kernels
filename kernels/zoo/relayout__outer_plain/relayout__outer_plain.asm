@@ -1,50 +1,40 @@
-{% macro number(r,n) %}
- SET {{r}} CR0 ;;
- {% if n <= 255 %}
- {% if n %}INC {{r}} {{n}} ;;{% endif %}
- {% else %}
- {% for bit in range(n.bit_length()-1,-1,-1) %}
- {% if not loop.first %}ADD {{r}} {{r}} {{r}} ;;{% endif %}
- {% if (n // 2**bit) % 2 %}INC {{r}} 1 ;;{% endif %}
- {% endfor %}
- {% endif %}
-{% endmacro %}
-{% set P = [in0_d2, [1, 128 // in0_d3] | max] | min %}
-{% set C = (in0_d1 + 127) // 128 %}
-{% macro group(label, count, tail) %}
-{% for row in range((count * in0_d3 + 127) // 128) %}
-    {% set start = row * 128 %}
-    {% set countrow = [128, count * in0_d3 - start] | min %}
-    SET LR5 LR6 ;;
-    {% if start %}{{number('LR8', start * C)}} ADD LR5 LR5 LR8 ;;{% endif %}
-    SET LR7 CR0 ; SUB LR5 LR5 CR7 ;;
-    DEC LR7 1 ; LD.MULT R0 LR5 CR2 ; ADD LR5 LR5 CR7 ;;
-    {% if countrow > 1 %}
-    {{number('LR8', countrow - 2)}}
-{{label}}_{{row}}:
-    MULT.EE LR3 CR1 0 LR0 CR10.L CR4.L ; AGG.SUM.FIRST LR7 CR10.L ; LD.MULT R0 LR5 CR2 ; ADD LR5 LR5 CR7 ; INC LR7 1 ; DEC LR8 1 ; BNE LR8 CR0 {{label}}_{{row}} ;;
-    {% endif %}
-    MULT.EE LR3 CR1 0 LR0 CR10.L CR4.L ; AGG.SUM.FIRST LR7 CR10.L ; INC LR7 1 ;;
-    ACTIVATE.QUANTIZE identity {{'CR8' if countrow == 128 else tail}}.L CR5.L CR3 LR1 ; INC LR1 1 ;;
-{% endfor %}
-{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    DEC LR1 1 ; SET LR11 CR0 ; SET LR12 CR0 ;;
-    {{number('LR13', in0_d1)}}
-channel:
-    SET LR6 LR11 ;;
-{% if in0_d2 // P %}
-    {{number('LR9', in0_d2 // P - 1)}}
-groups:
-    {{group('full', P, 'CR6')}}
-    ADD LR6 LR6 CR13 ; DEC LR9 1 ; BNE LR9 CR0 groups ;;
-{% endif %}
-{% if in0_d2 % P %}
-    {{group('last', in0_d2 % P, 'CR14')}}
-{% endif %}
-    INC.MODP2 LR3 CR1 7 ; INC LR12 1 ;;
-    BNE LR3 CR0 nocarry ;;
-    INC LR11 1 ;;
-nocarry:
-    BLT.S LR12 LR13 channel ;;
+{% if in0_d2 == 128 and in0_d3 == 128 %}
+    SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    SET LR4 CR0 ; SET LR7 CR0 ;;
+    DEC LR7 1 ;;
+fast_row:
+    SET LR9 LR3 ; SET LR8 LR0 ; LD.MULT R0 LR9 {{cr.in0}} ;;
+    DEC LR8 1 ;;
+fast_gather:
+    MULT.EE LR4 CR1 0 LR0 {{cr.ds_pair}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR8 {{cr.ds_pair}}.H ; INC LR9 1 ; LD.MULT R0 LR9 {{cr.in0}} ; INC LR8 1 ; BLT.S LR8 {{cr.full_bound}} fast_gather ;;
+    MULT.EE LR4 CR1 0 LR0 {{cr.ds_pair}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR8 {{cr.ds_pair}}.H ; INC LR8 1 ; INC LR7 1 ;;
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail_ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR7 ; INC.MODP2 LR4 CR1 7 ;;
+    BNE LR4 CR0 fast_row ;;
+    INC LR3 128 ; INC LR2 1 ;;
+    BLT.S LR2 {{cr.full_groups}} fast_row ;;
     HALT ;;
+{% else %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR7 CR0 ;;
+    DEC LR7 1 ;;
+plane:
+    SET LR5 CR0 ; SET LR6 LR3 ;;
+row:
+    SET LR8 CR0 ; SET LR9 LR6 ;;
+    LD.MULT R0 LR9 {{cr.in0}} ; DEC LR8 1 ;;
+{% if in0_d3 > 1 %}
+gather:
+    MULT.EE LR5 CR1 0 LR0 {{cr.ds_pair}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR8 {{cr.ds_pair}}.H ; ADD LR9 LR9 {{cr.pixel_stride}} ; LD.MULT R0 LR9 {{cr.in0}} ; INC LR8 1 ; BLT.S LR8 {{cr.full_bound}} gather ;;
+{% endif %}
+    MULT.EE LR5 CR1 0 LR0 {{cr.ds_pair}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR8 {{cr.ds_pair}}.H ; INC LR8 1 ; INC LR7 1 ;;
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail_ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR7 ;;
+{% if in0_d3 % 128 %}    INC LR7 1 ; ACTIVATE.QUANTIZE identity {{cr.zero_ds}}.L {{cr.qf_out0}}.L {{cr.out0}} LR7 ;; {% endif %}
+    INC.MODP2 LR5 CR1 7 ; INC LR4 1 ;;
+    BNE LR5 CR0 nocarry ;;
+    INC LR6 1 ;;
+nocarry:
+    BLT.S LR4 {{cr.full_chunks}} row ;;
+    ADD LR3 LR3 {{cr.last_batch}} ; INC LR2 1 ; SET LR4 CR0 ;;
+    BLT.S LR2 {{cr.full_groups}} plane ;;
+    HALT ;;
+{% endif %}

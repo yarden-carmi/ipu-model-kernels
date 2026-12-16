@@ -2,20 +2,9 @@ chain = ["relayout"]
 chain_in = ["in0"]
 chain_out = ["out0"]
 
-[cases.default]
-numel = 768
-in0_d0 = 1
-in0_d1 = 1
-in0_d2 = 768
-in0_d3 = 1
-out0_d0 = 1
-out0_d1 = 1
-out0_d2 = 768
-out0_d3 = 1
-
 [layout.in0]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 2
+rows = [0, 1, 3]
 
 [view.in0]
 kind = "whole"
@@ -23,4 +12,5 @@ kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "min(d2, max(1, 128 // d3))"
+pack = "2 - min(1, d3 % 128)"
+pad = "(-d3 * (2 - min(1, d3 % 128))) % 128 + 128 * min(1, d3 % 128)"
