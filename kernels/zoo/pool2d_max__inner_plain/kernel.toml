@@ -1,0 +1,110 @@
+[kernel]
+op = "pool2d"
+formats = ["e3"]
+[params.channels]
+type = "int"
+min = 1
+max = 128
+default = 1
+[params.h]
+type = "int"
+min = 9
+max = 4096
+default = 60
+[params.w]
+type = "int"
+min = 9
+max = 256
+default = 80
+[params.k]
+type = "int"
+min = 2
+max = 9
+default = 7
+[params.kind]
+type = "str"
+choices = ["max"]
+default = "max"
+[params.padding]
+type = "int"
+min = 0
+max = 4
+default = 3
+[params.stride]
+type = "int"
+min = 1
+max = 2
+default = 1
+[params.in0_d0]
+type = "int"
+min = 1
+max = 128
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 1
+[params.in0_d2]
+type = "int"
+min = 1
+max = 4096
+default = 60
+[params.in0_d3]
+type = "int"
+min = 1
+max = 256
+default = 80
+[params.out0_d0]
+type = "int"
+min = 1
+max = 128
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 1
+[params.out0_d2]
+type = "int"
+min = 1
+max = 4096
+default = 60
+[params.out0_d3]
+type = "int"
+min = 1
+max = 4096
+default = 80
+[inputs.in0]
+shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128)", 128]
+range = [-1.0, 1.0]
+[outputs.out0]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128)", 128]
+[derived]
+mask = "halves(ds(128), ds(1))"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
+plane = "in0_d2 * ceil(in0_d3 / 128)"
+batch = "in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
+height = "h"
+width = "w"
+rows = "out0_d2"
+cols = "out0_d3"
+batches = "out0_d0"
+last_channel = "channels - 1"
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+mask = "CR4"
+tail = "CR5"
+plane = "CR6"
+batch = "CR7"
+height = "CR8"
+width = "CR9"
+channels = "CR10"
+rows = "CR11"
+cols = "CR12"
+batches = "CR13"
+last_channel = "LR9"
+qf_in0 = "CR14"
+qf_out0 = "CR15"
+[cases.default]
