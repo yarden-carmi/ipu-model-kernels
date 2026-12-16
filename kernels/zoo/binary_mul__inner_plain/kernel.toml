@@ -1,97 +1,122 @@
 [kernel]
-op = "binary_mul_scalar"
-formats = ["e1", "e2"]
+op = "binary_mul_row"
+formats = ["e2"]
 
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 0
-max = 1
-default = 1
-[params.inner]
-type = "int"
-min = 0
-max = 1
-default = 0
+choices = ["none", "row"]
+default = "none"
 [params.op]
 type = "str"
 choices = ["mul"]
 default = "mul"
+[params.inner]
+type = "int"
+min = 0
+max = 2147483647
+default = 65536
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 4096
+default = 393216
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
+max = 2147483647
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 2147483647
-default = 8
+default = 6
 [params.in0_d2]
 type = "int"
 min = 1
-max = 1
-default = 1
+max = 2147483647
+default = 512
 [params.in0_d3]
 type = "int"
-min = 512
-max = 512
+min = 1
+max = 640
+default = 128
+[params.in1_d0]
+type = "int"
+min = 1
+max = 2147483647
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 2147483647
+default = 1
+[params.in1_d2]
+type = "int"
+min = 1
+max = 2147483647
 default = 512
+[params.in1_d3]
+type = "int"
+min = 1
+max = 640
+default = 128
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
+max = 2147483647
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 2147483647
-default = 8
+default = 6
 [params.out0_d2]
 type = "int"
 min = 1
-max = 1
-default = 1
+max = 2147483647
+default = 512
 [params.out0_d3]
 type = "int"
-min = 512
-max = 512
-default = 512
+min = 1
+max = 640
+default = 128
 
 [derived]
-ds80 = "ds(128)"
-ds0 = "ds(0)"
-# 1/sqrt(128) = 2^-4 * 1.41421 as an NX8 MULT constant: scale 0x7b (127-4), mantissa 0x35 (1 + 53/128), fe 1.
-k = "0x00017b35"
-last = "in0_d0 * in0_d1 * in0_d2 - 1"
-
-[cases.default]
-in0_d1 = 8
-in0_d2 = 1
-out0_d2 = 1
-out0_d3 = 512
-numel = 4096
+tail = "ds(out0_d3 - 128 * ((out0_d3 + 127) // 128 - 1))"
+full = "ds(128)"
+d2 = "out0_d2 * ((out0_d3 + 127) // 128)"
+nh = "out0_d2 * ((out0_d3 + 127) // 128) - 1"
+cm = "out0_d1 - 2"
+wrapx = "out0_d1 * out0_d2 * ((out0_d3 + 127) // 128) - 1"
+wrapl = "(out0_d1 - 1) * out0_d2 * ((out0_d3 + 127) // 128) - 1"
+ng = "out0_d0 * out0_d1 * out0_d2"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
+shape = ["in0_d0 * in0_d1 * in0_d2 * ((in0_d3 + 127) // 128)", 128]
+range = [-2.0, 2.0]
+[inputs.in1]
+shape = ["in1_d0 * in1_d1 * in1_d2 * ((in1_d3 + 127) // 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "2 * out0_d3"]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ((out0_d3 + 127) // 128)", 128]
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-k = "CR6"
-ds80 = "CR7"
-last = "CR8"
-ds0 = "CR9"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
+full = "CR8"
+tail = "CR9"
+d2 = "CR10"
+nh = "CR11"
+cm = "CR12"
+wrapx = "CR13"
+wrapl = "CR14"
+ng = "CR15"
+
+[cases.default]
+in0_d2 = 512
+out0_d1 = 6
+out0_d3 = 128
