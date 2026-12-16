@@ -1,106 +1,100 @@
 [kernel]
 op = "binary_add"
-formats = ["e3"]
+formats = ["e2"]
 
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
+choices = ["none"]
+default = "none"
+[params.inner]
 type = "int"
 min = 0
-max = 1
-default = 1
+max = 0
+default = 0
 [params.op]
 type = "str"
 choices = ["add"]
 default = "add"
-[params.inner]
-type = "int"
-min = 0
-max = 2147483647
-default = 0
 [params.numel]
 type = "int"
 min = 1
-max = 2147483647
-default = 9830400
+max = 16777216
+default = 262144
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
-default = 1
+max = 1024
+default = 2
 [params.in0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 32
+max = 16384
+default = 512
 [params.in0_d2]
 type = "int"
-min = 1
-max = 65536
-default = 480
-[params.in0_d3]
+min = 128
+max = 16384
+multiple_of = 128
+default = 256
+[params.in1_d0]
 type = "int"
 min = 1
-max = 65536
-default = 640
+max = 1024
+default = 2
+[params.in1_d1]
+type = "int"
+min = 1
+max = 16384
+default = 512
+[params.in1_d2]
+type = "int"
+min = 128
+max = 16384
+multiple_of = 128
+default = 256
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
-default = 1
+max = 1024
+default = 2
 [params.out0_d1]
 type = "int"
 min = 1
-max = 65536
-default = 32
+max = 16384
+default = 512
 [params.out0_d2]
 type = "int"
-min = 1
-max = 65536
-default = 480
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 640
+min = 128
+max = 16384
+multiple_of = 128
+default = 256
 
 [derived]
-nch = "1 + ceil(in0_d3 / 128)"
-rows = "in0_d0 * in0_d1 * in0_d2 * nch"
-ncm1 = "ceil(out0_d3 / 128) - 1"
-lines_m1 = "in0_d0 * in0_d1 * in0_d2 - 1"
-tail = "ds(out0_d3 - 128 * ncm1)"
-out_rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
-zero_ds = "ds(0)"
+tail = "ds(128)"
+nd0m1 = "in0_d0 - 1"
+nd1m1 = "in0_d1 - 1"
+neg1 = "-1"
 
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["in0_d0", "in0_d1", "in0_d2"]
 range = [-2, 2]
-[inputs.operand]
-shape = [1, 128]
+[inputs.in1]
+shape = ["in1_d0", "in1_d1", "in1_d2"]
 range = [-2, 2]
-[inputs.neg_hi]
-shape = [1, 128]
-[scratch.tmp]
-shape = [1, 128]
 [outputs.out0]
-shape = ["out_rows", 128]
+shape = ["out0_d0", "out0_d1", "out0_d2"]
 
 [abi]
 in0 = "CR2"
-operand = "CR3"
+in1 = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_operand = "CR6"
+qf_in1 = "CR6"
 qf_out0 = "CR7"
-lines_m1 = "CR8"
-ncm1 = "CR9"
 tail = "CR10"
-zero_ds = "CR13"
-neg_hi = "CR14"
-tmp = "CR12"
+nd0m1 = "CR11"
+nd1m1 = "CR12"
+neg1 = "CR14"
 
 [cases.default]
-broadcast = "scalar"
+formats = ["e2"]
