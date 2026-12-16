@@ -20,23 +20,40 @@ plane:
 {% endfor %}
     INC LR3 1 ; BLT.S LR3 {{ cr.planesm1 }} plane ;;
 {% else %}
-    LD.MULT R0 LR1 {{ cr.in0 }} ; BEQ LR1 {{ cr.rowsm1 }} last ;;
-row:
-    {% if out0_d2 == 1 %}
+{% if 1 < (out0_d3 + 127) // 128 <= 32 %}
+{% macro stream(ds, prefetch=true, control='') %}
     MULT.VE LR0 {{ cr.fp_hi }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
     MULT.VE LR0 {{ cr.fp_lo }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ;;
-    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; BLT.S LR1 LR6 row ;;
-    {% else %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; BLT.S LR1 LR6 row ;;
-    {% endif %}
+    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 {% if prefetch %}; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1{% endif %} ; INC LR2 1 {% if control %}; {{ control }}{% endif %} ;;
+{% endmacro %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR3 CR0 ; BEQ LR3 {{ lr.groupsm1 }} final_group ;;
+stream_group:
+{% for i in range((out0_d3 + 127) // 128 - 1) %}
+    {{ stream(cr.ds_pair ~ '.H') }}
+{% endfor %}
+    {{ stream(cr.ds_pair ~ '.L', true, 'INC LR3 1 ; BLT.S LR3 ' ~ lr.groupsm2 ~ ' stream_group') }}
+final_group:
+{% for i in range((out0_d3 + 127) // 128 - 1) %}
+    {{ stream(cr.ds_pair ~ '.H') }}
+{% endfor %}
+    {{ stream(cr.ds_pair ~ '.L', false) }}
+{% else %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR3 CR1 ; BEQ LR1 {{ cr.rowsm1 }} last ;;
+row:
+    BEQ LR3 {{ cr.chunks }} tail_row ;;
+    MULT.VE LR0 {{ cr.fp_hi }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR0 {{ cr.fp_lo }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ;;
+    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; INC LR3 1 ; BLT.S LR1 LR6 row ;;
+    B last ;;
+tail_row:
+    MULT.VE LR0 {{ cr.fp_hi }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    MULT.VE LR0 {{ cr.fp_lo }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ;;
+    MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; SET LR3 CR1 ; BLT.S LR1 LR6 row ;;
 last:
-    {% if out0_d2 == 1 %}
     MULT.VE LR0 {{ cr.fp_hi }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
     MULT.VE LR0 {{ cr.fp_lo }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ;;
     MULT.VE LR0 {{ cr.nx_scale }} 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
-    {% else %}
-    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
-    {% endif %}
+{% endif %}
 {% endif %}
 done:
     HALT ;;
