@@ -37,8 +37,6 @@
     {% endif %}
     BLT.S LR13 CR0 skip_{{b}}_{{y}} ;;
     BGE.S LR13 {{cr.bounds}}.H skip_{{b}}_{{y}} ;;
-    SET LR13 LR14 ;;
-    {% if d %} {{'INC' if d > 0 else 'DEC'}} LR13 {{d|abs}} ;; {% endif %}
 input_y_{{b}}_{{y}}:
     BEQ LR13 CR0 input_y_done_{{b}}_{{y}} ;;
     {{adjust('LR10', in0_d3 * ((cin + 127) // 128))}}
@@ -52,6 +50,10 @@ input_x_{{b}}_{{y}}:
 input_x_done_{{b}}_{{y}}:
     SET LR11 CR0 ; LD.MULT R0 LR10 {{cr.in0}} ;;
     LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
+    {% if groups == cin == cout %}
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; ACC.ADD ;;
+    {% else %}
 ic_{{b}}_{{y}}:
     MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ; BGE.S LR11 {{cr.last_ic}}.L tail_{{b}}_{{y}} ;;
     {% if wd > 2 %}
@@ -73,6 +75,7 @@ tail_{{b}}_{{y}}:
     {% endfor %}
     {% endif %}
     MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ;;
+    {% endif %}
     B next_{{b}}_{{y}} ;;
 skip_{{b}}_{{y}}:
     ADD LR8 LR8 {{cr.tapstep}}.L ;;
