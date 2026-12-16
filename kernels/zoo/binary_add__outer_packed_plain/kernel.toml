@@ -1,114 +1,96 @@
 [kernel]
 op = "binary_add"
-formats = ["e1"]
+formats = ["e3"]
 
 [params.broadcast]
 type = "str"
-choices = ["row"]
+choices = ["none", "scalar", "row"]
 default = "row"
+[params.const]
+type = "int"
+min = 0
+max = 1
+default = 1
 [params.op]
 type = "str"
 choices = ["add"]
 default = "add"
 [params.inner]
 type = "int"
-min = 1
+min = 0
 max = 2147483647
-default = 1024
+default = 2
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 12288
+default = 1024
 [params.in0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 65536
-default = 12
+default = 512
 [params.in0_d2]
 type = "int"
 min = 1
-max = 1
-default = 1
-[params.in0_d3]
-type = "int"
-min = 1
 max = 65536
-default = 1024
-[params.in1_d0]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in1_d1]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in1_d2]
-type = "int"
-min = 1
-max = 1
-default = 1
-[params.in1_d3]
-type = "int"
-min = 1
-max = 65536
-default = 1024
+default = 2
 [params.out0_d0]
 type = "int"
 min = 1
-max = 65536
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 65536
-default = 12
+default = 512
 [params.out0_d2]
 type = "int"
 min = 1
-max = 1
-default = 1
-[params.out0_d3]
-type = "int"
-min = 1
 max = 65536
-default = 1024
+default = 2
 
 [derived]
-groups = "ceil(in0_d3 / 4)"
-op_groups = "ceil(in1_d3 / 4)"
-planes = "in0_d0 * in0_d1"
-rows = "planes * groups"
-last_group = "groups - 1"
-last_plane = "planes - 1"
-quad = "ds(4)"
+chunks = "ceil(in0_d1 / 64)"
+rows = "in0_d0 * in0_d2 * chunks"
+last_row = "rows - 1"
+penultimate_row = "halves(rows - 2, ds(min(2 * in0_d2, 128)))"
+tail = "ds(min(in0_d1, 64))"
+planes = "halves(in0_d0 * in0_d1 - 1, ds(min(3 * in0_d2, 128)))"
+zero_ds = "ds(0)"
 
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2, 2]
-[inputs.in1]
-shape = ["op_groups", 128]
+[inputs.operand]
+shape = ["rows", 128]
 range = [-2, 2]
+[inputs.masks]
+shape = ["rows", 128]
+range = [-1, 1]
 [outputs.out0]
 shape = ["rows", 128]
 
 [abi]
 in0 = "CR2"
-in1 = "CR3"
+operand = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
-qf_in1 = "CR6"
+qf_operand = "CR6"
 qf_out0 = "CR7"
-last_group = "CR8"
-last_plane = "CR9"
-quad = "CR10"
+rows = "CR8"
+last_row = "CR9"
+penultimate_row = "CR11"
+tail = "CR10"
+planes = "CR12"
+zero_ds = "CR13"
+masks = "CR14"
 
 [cases.default]
 broadcast = "row"
