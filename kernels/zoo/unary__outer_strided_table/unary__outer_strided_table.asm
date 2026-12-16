@@ -94,13 +94,20 @@
     INC LR9 4 ;;
     SET LR11 CR0 ; SET LR12 CR0 ; SET LR13 CR0 ;;
     INC LR11 5 ; INC LR12 7 ; INC LR13 192 ;;
-    INC LR13 64 ; DEC LR2 1 ;;
+    INC LR13 64 ;;
 {% endif %}
     SET LR1 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
 flat:
-    {{ transform(cr.tail, half=1) }} ;;
-    {{ transform(cr.tail, half=2) }} ;;
-    BEQ LR5 LR10 done ; INC LR5 1 ;;
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; BEQ CR0 CR0 flat ;;
+    SET LR15 CR0 ;;
+chunk:
+    {{ transform(cr.full) }} ;;
+    INC LR1 1 ; INC LR2 1 ; INC LR15 1 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; BLT.S LR15 LR14 chunk ;;
+    ACTIVATE.QUANTIZE relu {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+{% for i in range(3) %}
+    ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
+{% endfor %}
+    INC LR2 1 ; INC LR5 1 ;;
+    BLT.S LR5 LR10 flat ;;
 done:
     HALT ;;
