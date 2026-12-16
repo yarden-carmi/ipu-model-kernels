@@ -6,7 +6,8 @@ formats = ["e1", "e2"]
 type = "int"
 min = 1
 max = 2147483647
-default = 576000
+default = 73728
+
 [params.in0_d0]
 type = "int"
 min = 1
@@ -16,17 +17,18 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 6
+default = 128
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 1500
+default = 576
 [params.in0_d3]
 type = "int"
-min = 2
-max = 128
-default = 64
+min = 1
+max = 65535
+default = 1
+
 [params.out0_d0]
 type = "int"
 min = 1
@@ -36,50 +38,57 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 6
+default = 128
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 1500
+default = 576
 [params.out0_d3]
 type = "int"
-min = 2
-max = 128
-default = 64
+min = 1
+max = 65535
+default = 1
 
 [derived]
-ds_pair = "halves(ds(128), ds(1))"
-out_ds = "ds(out0_d3)"
-nc = "ceil(in0_d2 / 128)"
-ncm1 = "ceil(in0_d2 / 128) - 1"
-grp = "in0_d3 * ceil(in0_d2 / 128)"
-gbound = "in0_d3 - 3"
-gm1 = "in0_d0 * in0_d1 - 1"
-d2m1 = "in0_d2 - 1"
-full = "128"
-last = "127"
+chunks = "ceil(in0_d1 / 128)"
+chunks_m1 = "ceil(in0_d1 / 128) - 1"
+d3_step = "ceil(in0_d1 / 128)"
+d2_step = "in0_d3 * ceil(in0_d1 / 128)"
+d0_step = "in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
+full = "ds(128)"
+tail = "ds(in0_d1 - 128 * (ceil(in0_d1 / 128) - 1))"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d3", "ceil(in0_d2 / 128) * 128"]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128) * 128"]
 range = [-2.0, 2.0]
+
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
+shape = ["out0_d0", "out0_d3", "out0_d2", "ceil(out0_d1 / 128) * 128"]
+
+[cases.default]
+numel = 73728
+in0_d0 = 1
+in0_d1 = 128
+in0_d2 = 576
+in0_d3 = 1
+out0_d0 = 1
+out0_d1 = 128
+out0_d2 = 576
+out0_d3 = 1
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-ds_pair = "CR6"
-out_ds = "CR7"
-gbound = "CR8"
-nc = "CR9"
-ncm1 = "CR10"
-grp = "CR11"
-gm1 = "CR12"
-d2m1 = "CR13"
-full = "CR14"
-last = "CR15"
-
-[cases.default]
+full = "CR6"
+in0_d0 = "CR7"
+in0_d2 = "CR8"
+in0_d3 = "CR9"
+chunks = "CR10"
+chunks_m1 = "CR12"
+d2_step = "CR13"
+d3_step = "CR14"
+d0_step = "CR15"
+tail = "CR11"
