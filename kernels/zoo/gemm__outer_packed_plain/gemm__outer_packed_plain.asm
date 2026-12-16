@@ -1,10 +1,10 @@
 {% if in0_d0 == 1 %}
 {% macro dot_tile(count, label, ds) %}
-    SET LR6 {{ cr.minusone }} ; SET LR7 CR0 ; SET LR11 CR0 ;;
-    INC LR11 {{ count }} ;;
+    SET LR6 CR0 ; SET LR7 CR0 ; SET LR11 CR0 ;;
+    INC LR11 {{ count - 1 }} ;;
 {{ label }}_channel:
     LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; SET LR2 LR8 ; INC LR4 1 ; SET LR3 {{ cr.dot_chunks }} ;;
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.one }}.L ; INC LR6 1 ; DEC LR3 1 ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.w }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.one }}.L ; DEC LR3 1 ; INC LR4 1 ; LD.MULT R0 LR4 {{ cr.w }} ;;
 {% if k > 32 %}
 {{ label }}_chunk:
     LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
@@ -12,7 +12,7 @@
 {% endif %}
     LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
     MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM LR6 {{ cr.full }}.L ;;
-    INC LR7 1 ; BLT.S LR7 LR11 {{ label }}_channel ;;
+    INC LR7 1 ; INC LR6 1 ; BLT.S LR7 LR11 {{ label }}_channel ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
 {% endmacro %}
     SET LR5 {{ cr.minusone }} ; SET LR8 CR0 ; SET LR10 {{ cr.rows }} ;;
@@ -20,7 +20,7 @@ dot_row:
     SET LR4 {{ cr.minusone }} ;;
 {% if n // 128 %}
     SET LR9 CR0 ; SET LR12 CR0 ;;
-    INC LR12 {{ n // 128 }} ;;
+    INC LR12 {{ n // 128 - 1 }} ;;
 dot_tile_loop:
     {{ dot_tile(128, 'full', cr.full) }}
     INC LR9 1 ; BLT.S LR9 LR12 dot_tile_loop ;;
