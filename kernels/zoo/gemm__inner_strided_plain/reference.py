@@ -62,21 +62,24 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1, 576], [576, 576, 1], 0), module.weight)
-    op0 = _pick(r0, 0)  # step 0
+    r0 = aten.view.default(_v(ins[0], [1, 1, 768], [768, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [1, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [1, 768], [768, 1], 0), [1, 1, 768])
+    op0 = _pick(r2, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 1, 576], [589824, 576, 1], 589248), _v(op0, [1, 1, 576], [576, 576, 1], 0))
+    r0 = aten.add.Tensor(_v(op0, [1, 1, 768], [768, 768, 1], 0), _v(ins[1], [1, 1, 768], [768, 768, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 1, 576])}
+    return {"out0": _out(op1, [1, 1, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     """Per 128-channel tile: one bias row, then one row per k (lanes = the tile's channels)."""
+    # addmm(bias, x, weight) = x @ weight: out[j] = sum_i x[i] * weight[i, j], so weight is [k, n] as stored
     weight = module.weight.detach().double()
-    n, k = weight.shape
+    k, n = weight.shape
     tiles = -(-n // 128)
     bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
-    wt = torch.nn.functional.pad(weight.t(), (0, tiles * 128 - n)).reshape(k, tiles, 128).permute(1, 0, 2)
+    wt = torch.nn.functional.pad(weight, (0, tiles * 128 - n)).reshape(k, tiles, 128).permute(1, 0, 2)
     b = torch.nn.functional.pad(bias, (0, tiles * 128 - n)).reshape(tiles, 1, 128)
     return {"w": torch.cat((b, wt), dim=1).reshape(-1, 128).float()}

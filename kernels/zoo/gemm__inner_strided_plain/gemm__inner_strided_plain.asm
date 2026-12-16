@@ -1,8 +1,7 @@
 {# Output channels on the lanes: one tile of 128 channels at a time. Each word
    multiplies the weight row of one k (R_CYCLIC slot 0) by the scalar x[k] (a lane
-   of R0: row k // in0_d3, lane k % in0_d3) and accumulates. Load and MULT/ACC/LD
-   operands read LRs after the word's own LR writes, so every pointer starts one
-   step before its first use. Each tile's first row is its bias, multiplied by 1.0. #}
+   of R0: row k // in0_d3, lane k % in0_d3) and accumulates. Each tile's first row is
+   its bias, multiplied by 1.0; the in1 row is added by one multiply by 1.0. #}
     SET LR0 CR0 ; SET LR8 CR0 ; SET LR9 {{ cr.tiles }} ;;
     SET LR4 CR0 ;;
     DEC LR4 1 ;;
