@@ -9,7 +9,7 @@
 {# Store normalized chunks directly in the consumer's channel-lane layout. #}
 {% set direct_output = false %}
 {% set aligned_output = channels % 128 == 0 %}
-{% set unroll = 2 %}
+{% set unroll = 3 %}
 {% set padded_input = (in0_d1*in0_d2) % 128 and in0_d0 > 1 %}
 {% set fused_row_tail = false %}
 {% set exact_recip = 2**(channels.bit_length()-1) == channels %}
@@ -1309,8 +1309,8 @@ affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
            {% if k > unroll %}BLT.S LR2 {{ cr.rows }} row_loop ;;{% endif %}
-  {% if false %}
-  {# Transpose normalized residual planes into the consumer's 64-token tiles. #}
+  {% if true %}
+  {# Transpose normalized residual planes into the consumer's token tiles. #}
   {{number('LR11',stage)}} ADD LR12 LR11 {{cr.M}} ;;
   ADD LR15 LR12 {{cr.M}} ;; ADD LR4 LR15 {{cr.M}} ;;
   SET LR5 LR4 ; SET LR6 CR0 ; ADD LR9 LR4 {{cr.M}} ;;
