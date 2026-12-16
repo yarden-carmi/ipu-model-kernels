@@ -65,5 +65,5 @@ def fold(module, **params):
     # the constant's trailing [h, w] block, broadcast over the piece's n and c
     const = const[..., :h, :w].expand(n, c, h, w)
     const = torch.nn.functional.pad(const, (0, chunks * 128 - w))
-    operand = const.permute(1, 0, 2, 3).contiguous()  # d1 outer, then d0, d2, chunk
+    operand = const.contiguous()
     return {"operand": operand.reshape(-1, 128)}

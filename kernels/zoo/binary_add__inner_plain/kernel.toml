@@ -71,7 +71,15 @@ chunks = "ceil(in0_d3 / 128)"
 rows = "in0_d0 * in0_d1 * in0_d2 * chunks"
 last_row = "rows - 1"
 penultimate_row = "rows - 2"
-tail = "ds(min(in0_d3, 128))"
+tail = "ds(min(in0_d3, 128)) + 65536 * ds(0)"
+group_rows = "ceil(9 * out0_d3 / 1024) * 8"
+groups = "out0_d0 * out0_d1 * ceil(out0_d2 / 9)"
+group_last = "groups - 1"
+channels_last = "out0_d0 * out0_d1 - 1"
+full_groups_last = "out0_d2 // 9 - 1"
+index_lo = "50462976"
+index_hi = "117835012"
+tails = "ds((9 * out0_d3 - 1) % 128 + 1) + 65536 * ds((max(1, out0_d2 % 9) * out0_d3 - 1) % 128 + 1)"
 
 [inputs.in0]
 shape = ["rows", 128]
@@ -80,7 +88,9 @@ range = [-2, 2]
 shape = ["rows", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 9) * ceil(9 * out0_d3 / 1024) * 8", 128]
+[scratch.tmp]
+shape = [9, 128]
 
 [abi]
 in0 = "CR2"
@@ -89,10 +99,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_operand = "CR6"
 qf_out0 = "CR7"
-rows = "CR8"
-last_row = "CR9"
-penultimate_row = "CR11"
 tail = "CR10"
+tmp = "CR12"
+tails = "CR13"
+channels_last = "CR8"
+full_groups_last = "CR9"
+index_lo = "CR11"
+index_hi = "CR14"
 
 [cases.default]
 broadcast = "row"
