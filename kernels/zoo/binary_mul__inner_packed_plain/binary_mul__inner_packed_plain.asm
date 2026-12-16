@@ -1,22 +1,28 @@
-{% macro group(n) %}
-{% set total = n * out0_d3 %}
-{% set rows = ((14 * out0_d3 + 255) // 256) * 2 %}
-{% for r in range(rows) %}
-{% set rem = total - r * 128 %}
-{% if rem >= 128 %}{% set ds = cr.full %}
-{% elif rem <= 0 %}{% set ds = cr.empty %}
-{% elif n == 14 %}{% set ds = cr.packtail %}
-{% else %}{% set ds = cr.finaltail %}{% endif %}
-    MULT.RC.VE LR0 LR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; SET LR6 LR1 ; INC LR1 1 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR6 ;;
-{% endfor %}
-{% endmacro %}
+{% macro act() %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {% endmacro %}
+{% set coeff = 'CR1' if in0_d3 == 32 else cr.scale %}
+{% if in0_d2 % (4 if in0_d2 >= 4 else in0_d2) == 0 and (in0_d3 * (4 if in0_d2 >= 4 else in0_d2)) % 128 == 0 %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR3 CR0 ;;
-channel:
-    LD.MULT R0 LR2 {{ cr.in1 }} ;;
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR0 ;;
-{% for g in range((out0_d2 + 13) // 14) %}
-{{ group([14, out0_d2 - g * 14] | min) }}
-{% endfor %}
-    INC LR2 2 ; INC LR3 1 ; BLT.S LR3 {{ cr.lastchannel }} channel ;;
+    LD.MULT R0 LR0 {{ cr.in0 }} ; DEC LR1 1 ;;
+stream:
+    MULT.VE LR0 {{ coeff }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.endrow }} stream ;;
     HALT ;;
+{% else %}
+    SET LR0 CR0 ; SET LR1 CR0 ;;
+    SET LR4 CR0 ;;
+group:
+    SET LR3 CR0 ;;
+    BEQ LR3 {{ cr.nfull }} tail ;;
+chunk:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.VE LR0 {{ coeff }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    {{ act() }}{{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ; INC LR3 1 ;;
+    BLT.S LR3 {{ cr.nfull }} chunk ;;
+tail:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.VE LR0 {{ coeff }} 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    {{ act() }}{{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ;;
+    BLT.S LR4 {{ cr.groupsm1 }} group ; INC LR4 1 ;;
+    HALT ;;
+{% endif %}
