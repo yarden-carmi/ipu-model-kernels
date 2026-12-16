@@ -8,6 +8,14 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
+    n = 1
+    for d in shape:
+        n *= int(d)
+    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
+    if top >= t.numel() and n == t.numel():
+        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
+        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
+        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -30,6 +38,11 @@ def _p(t, shape):
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
 
 
+def _fl(t):
+    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
+    return t if t.is_floating_point() else t.float()
+
+
 def _pick(res, k):
     """Result k of a record (one tensor, or a tuple of them)."""
     return res[k] if isinstance(res, (tuple, list)) else res
@@ -49,21 +62,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 12, 512, 512], [3145728, 262144, 512, 1], 0), module.op0_const0)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 4, 1, 1024], [4096, 1024, 1024, 1], 0), _v(ins[1], [1, 1, 1, 1024], [1024, 1024, 1024, 1], 0))
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 12, 512, 512])}
+    return {"out0": _out(op0, [1, 4, 1, 1024])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    # the row operand: op0_const0[d0, d3] for every row of one (d0, chunk of d3 along the lanes), rows in in0's
-    # order: d1 outer, then d0, then d2, the chunk innermost.
-    n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
-    chunks = (w + 127) // 128
-    const = module.op0_const0.to(torch.float32)
-    const = const.reshape([1] * (4 - const.dim()) + list(const.shape))
-    # the constant's trailing [h, w] block, broadcast over the piece's n and c
-    const = const[..., :h, :w].expand(n, c, h, w)
-    const = torch.nn.functional.pad(const, (0, chunks * 128 - w))
-    operand = const.contiguous()
-    return {"operand": operand.reshape(-1, 128)}
+    return {}
