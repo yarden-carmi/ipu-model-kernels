@@ -8,6 +8,10 @@
 {% set chunks = (n+127)//128 %}
 {% set ipack = 1 %}
 {% set opack = 1 %}
+{% set in0_d2 = 1 %}
+{% set out0_d2 = 1 %}
+{% set out0_d3 = 1 %}
+{% set in0_d3 = 1 %}
 {% set outer = false %}
 {% set source = cr.in0 %}
 {% set act = act_out0 | default('identity') %}

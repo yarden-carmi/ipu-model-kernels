@@ -14,39 +14,21 @@ default = 1024
 [params.in0_d0]
 type = "int"
 min = 1
-default = 4
+default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 4096
-default = 4
-[params.in0_d2]
-type = "int"
-min = 1
-default = 64
-[params.in0_d3]
-type = "int"
-min = 1
-max = 4096
-default = 64
+default = 527
 [params.out0_d0]
 type = "int"
 min = 1
-default = 4
+default = 1
 [params.out0_d1]
 type = "int"
 min = 1
 max = 4096
-default = 4
-[params.out0_d2]
-type = "int"
-min = 1
-default = 64
-[params.out0_d3]
-type = "int"
-min = 1
-max = 4096
-default = 64
+default = 527
 
 [derived]
 chunks = "ceil(n / 128)"
@@ -67,7 +49,7 @@ shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["rows * chunks", 128]
 [scratch.tmp]
 shape = [8, 128]
 [scratch.roots]
