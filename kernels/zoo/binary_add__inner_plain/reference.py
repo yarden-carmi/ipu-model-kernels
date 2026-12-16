@@ -49,9 +49,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [2, 4, 512, 512], [1048576, 262144, 512, 1], 0), module.op0_const0)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 12, 512, 512], [3145728, 262144, 512, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [2, 4, 512, 512])}
+    return {"out0": _out(op0, [1, 12, 512, 512])}
 # ---- end of the frozen reference ----
 
 
@@ -60,7 +60,10 @@ def fold(module, **params):
     # order: d1 outer, then d0, then d2, the chunk innermost.
     n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
     chunks = (w + 127) // 128
-    const = module.op0_const0.reshape(n, w).to(torch.float32)
+    const = module.op0_const0.to(torch.float32)
+    const = const.reshape([1] * (4 - const.dim()) + list(const.shape))
+    # the constant's trailing [h, w] block, broadcast over the piece's n and c
+    const = const[..., :h, :w].expand(n, c, h, w)
     const = torch.nn.functional.pad(const, (0, chunks * 128 - w))
-    operand = const.reshape(1, n, 1, chunks, 128).expand(c, n, h, chunks, 128)
-    return {"operand": operand.contiguous().reshape(-1, 128)}
+    operand = const.permute(1, 0, 2, 3).contiguous()  # d1 outer, then d0, d2, chunk
+    return {"operand": operand.reshape(-1, 128)}
