@@ -1,6 +1,6 @@
 [kernel]
 op = "binary_add"
-formats = ["e1", "e2"]
+formats = ["e2"]
 
 [params.broadcast]
 type = "str"
@@ -19,31 +19,27 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 98304
+default = 393216
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1
+max = 1024
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
 max = 16384
-default = 6
+default = 512
 [params.in0_d2]
 type = "int"
-min = 2
-max = 16384
-default = 128
-[params.in0_d3]
-type = "int"
 min = 128
-max = 128
-default = 128
+max = 16384
+multiple_of = 128
+default = 768
 [params.in1_d0]
 type = "int"
 min = 1
-max = 1
+max = 1024
 default = 1
 [params.in1_d1]
 type = "int"
@@ -52,9 +48,9 @@ max = 16384
 default = 6
 [params.in1_d2]
 type = "int"
-min = 2
+min = 1
 max = 16384
-default = 128
+default = 512
 [params.in1_d3]
 type = "int"
 min = 128
@@ -63,7 +59,7 @@ default = 128
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1
+max = 1024
 default = 1
 [params.out0_d1]
 type = "int"
@@ -72,9 +68,9 @@ max = 16384
 default = 6
 [params.out0_d2]
 type = "int"
-min = 2
+min = 1
 max = 16384
-default = 128
+default = 512
 [params.out0_d3]
 type = "int"
 min = 128
@@ -82,14 +78,11 @@ max = 128
 default = 128
 
 [derived]
+penultimate = "out0_d0 * out0_d1 * out0_d2 - 2"
 tail = "ds(128)"
-step = "in0_d1"
-wrap = "1 - (in0_d2 - 1) * in0_d1"
-lim = "in0_d2 - 1"
-blocks = "in0_d1"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "in0_d3"]
+shape = ["in0_d0", "in0_d1", "in0_d2"]
 range = [-2, 2]
 [inputs.in1]
 shape = ["in1_d0", "in1_d1", "in1_d2", "in1_d3"]
@@ -104,10 +97,8 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
+penultimate = "CR8"
 tail = "CR10"
-step = "CR8"
-wrap = "CR9"
-lim = "CR11"
-blocks = "CR12"
 
 [cases.default]
+formats = ["e2"]
