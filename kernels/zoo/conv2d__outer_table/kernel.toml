@@ -29,8 +29,8 @@ channels = "1 + (cin - 1) * min(1, max(cin - groups, cout - groups))"
 record = "4 + 4 * kh * kw * (1 + (ib - 1) * min(1, max(cin - groups, cout - groups)))"
 input_dims = "halves(in0_d2, in0_d3)"
 output_dims = "halves((65536 + out0_d2 * stride - padding) % 65536, (65536 + out0_d3 * stride - padding) % 65536)"
-tapstep = "halves(4 * (1 + (ib - 1) * min(1, max(cin - groups, cout - groups))), ds(min(128, out0_d3 * (1 + 8 * max(0, 1 - max(out0_d3 - 14, 14 - out0_d3)) + 3 * max(0, 1 - max(out0_d3 - 32, 32 - out0_d3))))))"
-one_ds = "halves(ds(1), ds(min(128, out0_d3 * (1 + (out0_d2 - 1) % (1 + 8 * max(0, 1 - max(out0_d3 - 14, 14 - out0_d3)) + 3 * max(0, 1 - max(out0_d3 - 32, 32 - out0_d3)))))))"
+tapstep = "halves(4 * (1 + (ib - 1) * min(1, max(cin - groups, cout - groups))), ds(min(128, out0_d3) * (1 - max(0, 1 - max(out0_d3 - 14, 14 - out0_d3))) + 68 * max(0, 1 - max(out0_d3 - 14, 14 - out0_d3))))"
+one_ds = "halves(ds(1), ds(min(128, out0_d3) * (1 - max(0, 1 - max(out0_d3 - 14, 14 - out0_d3))) + (((out0_d2 - 1) % 14 + 1) * out0_d3) % 128 * max(0, 1 - max(out0_d3 - 14, 14 - out0_d3))))"
 data_sizes = "halves(ds(128), ds(1 + (cout - 1) % 128))"
 tensor_qf = "halves(qf_in0, qf_out0)"
 window_end = "(in0_d3 - kw + 1) * (1 - min(1, max(cin - groups, cout - groups))) + (5 + ob * record) * min(1, max(cin - groups, cout - groups))"
@@ -38,13 +38,13 @@ window_end = "(in0_d3 - kw + 1) * (1 - min(1, max(cin - groups, cout - groups)))
 shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
 range = [-2, 2]
 [inputs.weights]
-shape = ["6 + ob * record", 128]
+shape = ["9 + ob * record", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / (1 + 8 * max(0, 1 - max(out0_d3 - 14, 14 - out0_d3)) + 3 * max(0, 1 - max(out0_d3 - 32, 32 - out0_d3))))", "ceil(out0_d3 * (1 + 8 * max(0, 1 - max(out0_d3 - 14, 14 - out0_d3)) + 3 * max(0, 1 - max(out0_d3 - 32, 32 - out0_d3))) / 128)", 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / (1 + 13 * max(0, 1 - max(out0_d3 - 14, 14 - out0_d3))))", "ceil(out0_d3 * (1 + 13 * max(0, 1 - max(out0_d3 - 14, 14 - out0_d3))) / 128)", 128]
 [scratch.samples]
 shape = [256, 128]
 [scratch.tmpout]
