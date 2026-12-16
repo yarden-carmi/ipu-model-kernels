@@ -73,11 +73,13 @@ default = 384
 chunks = "in0_d2 // 128"
 rows = "in0_d0 * in0_d1 * chunks"
 rows_last = "rows - 1"
-chunks_last = "chunks - 1"
-item_last = "in0_d1"
-step = "in0_d1 // 128"
-rem = "in0_d1 % 128"
-full = "ds(128)"
+pad_last = "ceil(out0_d1 / 1024) * 1024 * (out0_d2 // 128) - 1"
+empty = "ds(0)"
+chunks_last = "out0_d2 // 128 - 1"
+item_last = "out0_d1"
+step = "out0_d1 // 128"
+rem = "out0_d1 % 128"
+full = "halves(ds(128), ds(0))"
 one = "ds(1)"
 threshold = "128 - rem"
 
@@ -85,10 +87,10 @@ threshold = "128 - rem"
 shape = ["in0_d0", "in0_d1", "chunks", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0", "ceil(in1_d1 / 16)", "16 * in1_d2"]
+shape = ["in1_d0", "in1_d1", "in1_d2"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2"]
+shape = ["out0_d0", "ceil(out0_d1 / 1024)", "1024 * out0_d2"]
 
 [abi]
 in0 = "CR2"
@@ -103,7 +105,7 @@ step = "CR10"
 rem = "CR11"
 threshold = "CR12"
 chunks_last = "CR13"
-rows_last = "CR15"
 item_last = "CR14"
+pad_last = "CR15"
 
 [cases.default]

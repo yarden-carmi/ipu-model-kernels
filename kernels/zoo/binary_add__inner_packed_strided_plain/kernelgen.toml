@@ -16,11 +16,10 @@ rows = [0, 2]
 [layout.in1]
 lanes = 2
 rows = [0, 1]
-pack = 16
 [view.in1]
 kind = "whole"
 
 [layout.out0]
 lanes = 2
 rows = [0, 1]
-pack = "d1"
+pack = 1024
