@@ -1,10 +1,10 @@
 [kernel]
-op = "ordered_gt_zero_predicate"
+op = "strict_gt_zero_f32"
 formats = ["e3"]
 [params.numel]
 type = "int"
 min = 1
-default = 50176
+default = 4800
 [params.in0_d0]
 type = "int"
 min = 1
@@ -12,11 +12,15 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-default = 224
+default = 1
 [params.in0_d2]
 type = "int"
 min = 1
-default = 224
+default = 60
+[params.in0_d3]
+type = "int"
+min = 1
+default = 80
 [params.out0_d0]
 type = "int"
 min = 1
@@ -24,18 +28,19 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-default = 224
+default = 1
 [params.out0_d2]
 type = "int"
 min = 1
-default = 224
+default = 60
+[params.out0_d3]
+type = "int"
+min = 1
+default = 80
 [derived]
-rows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
-chunks = "ceil(in0_d2 / 128)"
-last_chunk = "ceil(in0_d2 / 128) - 1"
-tail = "ds(in0_d2 - (ceil(in0_d2 / 128) - 1) * 128)"
-out_rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
+rows = "in0_d0 * in0_d1 * in0_d2"
 full = "ds(128)"
+tail = "ds(in0_d3)"
 gain = "constant(0, 254, 1, 1)"
 sixth = "constant(22, 124, 1, 1)"
 boost = "constant(0, 130, 1, 1)"
@@ -43,9 +48,11 @@ boost = "constant(0, 130, 1, 1)"
 shape = ["rows", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out_rows", 128]
+shape = ["rows", 128]
 [scratch.gate]
 shape = [1, 128]
+[cases.default]
+
 [abi]
 in0 = "CR2"
 out0 = "CR3"
@@ -58,6 +65,3 @@ rows = "CR9"
 sixth = "CR10"
 boost = "CR11"
 tail = "CR12"
-chunks = "CR13"
-last_chunk = "CR14"
-[cases.default]
