@@ -1,43 +1,92 @@
-{# Reduce a query/key pair into successive lanes of the output row. #}
-    SET LR0 CR0 ; SET LR1 {{ cr.keyoffset }} ; SET LR2 CR0 ;;
-    SET LR3 {{ cr.b }} ; SET LR12 CR0 ; SET LR14 CR1 ;;
-    INC LR14 1 ; SET LR13 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    DEC LR4 1 ;;
+    SET LR6 CR0 ; SET LR15 CR0 ;;
 head:
-    SET LR4 {{ cr.n }} ; SET LR5 LR1 ;;
-column:
-    LD.MULT R0 LR5 {{ cr.in0 }} ; SET LR6 LR0 ; SET LR7 {{ cr.m }} ;;
-    BEQ LR2 CR0 tile ;;
-    SET LR15 LR2 ; SET LR8 CR0 ; SET LR11 {{ cr.k }} ;;
-    DEC LR15 1 ; DEC LR8 1 ;;
-gather_key:
-    MULT.EE LR15 CR1 0 LR13 {{ cr.dotds }}.H {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.dotds }}.H ; INC LR15 1 ; INC LR8 1 ; DEC LR11 1 ; BNE LR11 CR1 gather_key ;;
-    ACTIVATE.QUANTIZE identity {{ cr.dotds }}.L {{ cr.qf_in0 }}.L {{ cr.packed }} LR13 ;;
-    LD.MULT R0 LR13 {{ cr.packed }} ;;
+    SET LR7 LR1 ; SET LR8 CR0 ;;
+row:
+    SET LR9 CR0 ;;
 tile:
-    SET LR8 CR0 ; SET LR9 LR7 ; SET LR10 CR0 ;;
-    INC LR10 128 ;;
-    BLT.S LR9 LR10 tile_ready ;;
-    SET LR9 LR10 ;;
-tile_ready:
-    SET LR11 LR9 ; DEC LR8 1 ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR13 ;;
-    BEQ LR11 CR1 dot_done ;;
-dot:
-    MULT.RC.VV LR2 R0 0 LR13 {{ cr.dotds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.dotds }}.L ; INC LR8 1 ; DEC LR11 1 ; BNE LR11 LR14 dot ; LD.MULT.CYCLIC LR6 {{ cr.in0 }} LR13 ; ADD LR6 LR6 {{ cr.rowsteps }}.L ;;
-dot_done:
-    MULT.RC.VV LR2 R0 0 LR13 {{ cr.dotds }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR8 {{ cr.dotds }}.L ; INC LR8 1 ; ADD LR6 LR6 {{ cr.rowsteps }}.L ;;
-    BLT.S LR9 LR10 last_tile ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR12 ;;
-    B stored ;;
-last_tile:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR12 ;;
-stored:
-    INC LR12 1 ; SUB LR7 LR7 LR9 ; BGT.S LR7 LR9 tile ;;
-    ADD LR5 LR5 {{ cr.rowsteps }}.H ; DEC LR4 1 ; BNE LR4 CR1 column ;;
-    ADD LR2 LR2 {{ cr.k }} ; DEC LR3 1 ; BEQ LR3 CR1 done ;;
-    SET LR15 CR0 ;;
-    INC LR15 128 ;;
-    BLT.S LR2 LR15 head ;;
-    DEC LR2 128 ; INC LR0 1 ; INC LR1 1 ;;
-    B head ;;
-done:
+    ADD LR10 LR3 LR9 ; SET LR14 LR7 ; SET LR6 LR2 ;;
+    LD.MULT R0 LR14 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ; SET LR11 {{ cr.k128 }}.L ;;
+    MULT.RC.VE LR0 LR6 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; DEC LR11 1 ; ADD LR10 LR10 {{ cr.tiles }} ;;
+    BEQ LR11 CR0 write_tile ;;
+    ADD LR14 LR2 {{ cr.k128 }}.L ;;
+    BLE.S LR14 {{ cr.k128 }}.H fast_prep ;;
+inner:
+    INC.MODP2 LR6 CR1 7 ;;
+    BNE LR6 CR0 have_a ;;
+    INC LR14 1 ; LD.MULT R0 LR14 {{ cr.in0 }} ;;
+have_a:
+    LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ;;
+    MULT.RC.VE LR0 LR6 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR11 1 ; ADD LR10 LR10 {{ cr.tiles }} ; BGT.S LR11 CR1 inner ;;
+    B write_tile ;;
+fast_prep:
+    LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ; SET LR14 CR1 ;;
+    INC LR14 1 ; BEQ LR11 CR1 fast_last ;;
+fast_inner:
+    MULT.RC.VE LR0 LR6 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR10 {{ cr.in1 }} LR0 ; INC LR6 1 ; ADD LR10 LR10 {{ cr.tiles }} ; DEC LR11 1 ; BGT.S LR11 LR14 fast_inner ;;
+fast_last:
+    MULT.RC.VE LR0 LR6 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR6 1 ; ADD LR10 LR10 {{ cr.tiles }} ;;
+write_tile:
+    ADD LR14 LR9 CR1 ;;
+    BLT.S LR14 {{ cr.tiles }} write_full ;;
+    ACTIVATE.QUANTIZE identity {{ cr.dsfull }}.H {{ cr.qf_out0 }}.L {{ cr.tmp }} LR4 ; INC LR4 1 ; INC LR9 1 ;;
+    B tile_written ;;
+write_full:
+    ACTIVATE.QUANTIZE identity {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L {{ cr.tmp }} LR4 ; INC LR4 1 ; INC LR9 1 ;;
+tile_written:
+    BLT.S LR9 {{ cr.tiles }} tile ;;
+    ADD LR7 LR7 {{ cr.arows }} ; INC LR8 1 ;;
+    BLT.S LR8 {{ cr.m }} row ;;
+    INC LR5 1 ;;
+    BEQ LR5 {{ cr.bn }}.L pack_start ;;
+    SUB LR3 LR10 LR9 ; ADD LR2 LR2 {{ cr.k128 }}.L ;;
+    INC LR3 1 ; SET LR6 CR0 ;;
+    INC LR6 128 ;;
+normalize:
+    BLT.S LR2 LR6 normalized ;;
+    DEC LR2 128 ; INC LR1 1 ; B normalize ;;
+normalized:
+    INC LR15 1 ;;
+    BLT.S LR15 {{ cr.phead }}.H head ;;
+    SET LR15 CR0 ; SET LR2 CR0 ; ADD LR1 LR1 LR13 ;;
+    ADD LR3 LR3 LR12 ; B head ;;
+pack_start:
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    DEC LR2 1 ;;
+    SET LR3 {{ cr.bn }}.L ; SET LR4 CR0 ;;
+    INC LR4 128 ;;
+    BGT.S {{ cr.bn }}.H LR4 copy_head ;;
+pack_head:
+    SET LR4 {{ cr.m }} ;;
+pack_group:
+    SET LR5 {{ cr.phead }}.L ; SET LR7 CR0 ;;
+    DEC LR7 1 ;;
+    MULT.VE LR0 CR0 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ;;
+pack_row:
+    LD.MULT R0 LR1 {{ cr.tmp }} ; SET LR6 CR0 ; SET LR8 {{ cr.bn }}.H ;;
+    DEC LR6 1 ; INC LR1 1 ;;
+pack_element:
+    MULT.EE LR6 CR1 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.one }}.L ; INC LR6 1 ; INC LR7 1 ; DEC LR8 1 ; BGT.S LR8 CR1 pack_element ;;
+    DEC LR4 1 ; DEC LR5 1 ; BEQ LR4 CR1 pack_store_last ;;
+    BNE LR5 CR0 pack_row ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; B pack_group ;;
+pack_store_last:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; DEC LR3 1 ; BGT.S LR3 CR1 pack_head ;;
+    HALT ;;
+copy_head:
+    SET LR4 {{ cr.m }} ;;
+copy_row:
+    SET LR5 {{ cr.tiles }} ;;
+copy_tile:
+    LD.MULT.CYCLIC LR1 {{ cr.tmp }} LR0 ;;
+    INC LR1 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ; DEC LR5 1 ; BGT.S LR5 CR1 copy_full ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; DEC LR4 1 ; BGT.S LR4 CR1 copy_row ;;
+    DEC LR3 1 ; BGT.S LR3 CR1 copy_head ;;
+    HALT ;;
+copy_full:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; B copy_tile ;;
     HALT ;;
