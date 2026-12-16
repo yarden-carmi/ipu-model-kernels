@@ -62,9 +62,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.mean.dim(_fl(_v(ins[0], [1, 6, 128, 128], [98304, 128, 768, 1], 0)), [-1], True)
+    r0 = aten.mean.dim(_fl(_v(ins[0], [1, 6, 512, 128], [393216, 128, 768, 1], 0)), [-1], True)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 6, 128, 1])}
+    return {"out0": _out(op0, [1, 6, 512, 1])}
 # ---- end of the frozen reference ----
 
 
