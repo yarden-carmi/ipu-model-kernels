@@ -41,7 +41,7 @@ default = 6
 [params.in0_d2]
 type = "int"
 min = 1
-max = 128
+max = 16384
 default = 128
 [params.in0_d3]
 type = "int"
@@ -61,7 +61,7 @@ default = 6
 [params.out0_d2]
 type = "int"
 min = 1
-max = 128
+max = 16384
 default = 128
 [params.out0_d3]
 type = "int"
@@ -69,17 +69,30 @@ min = 1
 max = 16384
 default = 64
 [derived]
-tail = "ds(out0_d2)"
+tail = "ds(in0_d1)"
 one = "ds(1)"
-rows = "in0_d0 * in0_d1 * in0_d3"
+rows = "in0_d0 * in0_d2 * in0_d3"
+spatial = "in0_d0 * in0_d2 * in0_d3 - 1"
+blocks = "ceil(in0_d1 / 128)"
+blocks_minus_one = "ceil(in0_d1 / 128) - 1"
+input_step = "ceil(in0_d1 / 128)"
+channel_tail = "ds(in0_d1 % 128)"
+group_rows = "4 * ceil(8 * in0_d3 / 512)"
+groups = "ceil(in0_d2 / 8)"
+groups_minus_one = "ceil(in0_d2 / 8) - 1"
+channels = "in0_d0 * in0_d1"
+full_tail = "ds((8 * in0_d3) % 128)"
+last_tail = "ds((((in0_d2 - 1) % 8 + 1) * in0_d3) % 128)"
+full_count = "8 * in0_d3 // 128"
+last_count = "(((in0_d2 - 1) % 8 + 1) * in0_d3) // 128"
 eps_scale = "constant(55, 46, 1, 1)"
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d3", 128]
+shape = ["rows", 128]
 range = [-2, 2]
 [inputs.lut_rsqrt]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3", 128]
 [scratch.seed]
 shape = [1, 128]
 [abi]
@@ -93,4 +106,11 @@ tail = "CR8"
 seed = "CR9"
 eps_scale = "CR10"
 rows = "CR11"
+full_tail = "CR12"
+last_tail = "CR13"
+spatial = "LR11"
+blocks = "LR12"
+input_step = "LR13"
+blocks_minus_one = "LR14"
+channel_tail = "CR14"
 [cases.default]
