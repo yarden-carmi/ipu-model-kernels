@@ -55,9 +55,9 @@ def reference(module, *ins, _round=None, **params):
                                       for k, v in vars(module).items()})
     r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 256, 28, 28], [200704, 784, 28, 1], 0))
+    r0 = aten.relu_.default(_v(op0, [1, 128, 28, 28], [100352, 784, 28, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 256, 28, 28])}
+    return {"out0": _out(op1, [1, 128, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -84,24 +84,21 @@ def fold(module, **params):
     weight = weight[-params['cout']:, :cin // groups]
     bias = bias[-params['cout']:]
     cout, ni, kh, kw = weight.shape
-    depthwise = cin == cout == groups
-    taps = weight.new_zeros((kw, kh, 1 if depthwise else cin, cout), dtype=torch.double)
+    taps = weight.new_zeros((kw, kh, cin, cout), dtype=torch.double)
     outputs = cout // groups
     for group in range(groups):
         channels = slice(group * outputs, (group + 1) * outputs)
-        if depthwise:
-            taps[:, :, 0:1, channels] = weight[channels].permute(3, 2, 1, 0)
-        else:
-            taps[:, :, group * ni:(group + 1) * ni, channels] = weight[channels].permute(3, 2, 1, 0)
+        taps[:, :, group * ni:(group + 1) * ni, channels] = weight[channels].permute(3, 2, 1, 0)
     rows = torch.cat((bias.double().reshape(1, cout), taps.reshape(-1, cout)))
     rows = torch.nn.functional.pad(rows, (0, (-cout) % 128))
     rows = rows.reshape(rows.shape[0], -1, 128).transpose(0, 1)
     residual = rows
     digits = []
-    for _ in range(2):
+    for _ in range(1 if groups == cin == cout else 5):
         _, exp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(exp.double() - 4)
-        digit = (residual / step).round().clamp(-15, 15) * step
+        bits = 6 if groups == cin == cout else 4
+        step = torch.exp2(exp.double() - bits)
+        digit = (residual / step).round().clamp(-(2 ** bits - 1), 2 ** bits - 1) * step
         digits.append(digit)
         residual = residual - digit
     digits.append(residual)
