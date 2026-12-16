@@ -10,7 +10,7 @@
 {% set center = clip_y and in0_d3 >= kw and padding > 0 %}
 {% set digits = 4 %}
 {% macro bounded(x) %}{{ '0' if short_sweep and x >= padding and out0_d3 - 1 + x - padding < in0_d3 else '1' }}{% endmacro %}
-{% set samples = 64 %}
+{% set samples = 128 %}
 {# The pixel-major scratch mixes channels with different magnitudes. Carry
    residuals so that large values in one channel do not erase another. #}
 {% set stage_digits = 7 %}
@@ -40,8 +40,8 @@
 {% endmacro %}
 
 {% macro xstep(reg, multiplier=1) %}
-{% for i in range((ib * multiplier + 254) // 255) %}
-    INC {{reg}} {{[255, ib * multiplier - 255 * i]|min}} ;;
+{% for i in range((ib * in0_d2 * multiplier + 254) // 255) %}
+    INC {{reg}} {{[255, ib * in0_d2 * multiplier - 255 * i]|min}} ;;
 {% endfor %}
 {% endmacro %}
 
@@ -294,8 +294,8 @@ pack_{{tag}}_{{row}}_{{j}}:
 {% endfor %}
 {% if padding %}
     DEC LR5 {{padding}} ; DEC LR4 {{padding * ib}} ;;
-{% for i in range((padding * ib * in0_d3 + 254) // 255) %}
-    DEC LR4 {{[255, padding * ib * in0_d3 - 255*i]|min}} ;;
+{% for i in range((padding * ib * in0_d2 + 254) // 255) %}
+    DEC LR4 {{[255, padding * ib * in0_d2 - 255*i]|min}} ;;
 {% endfor %}
 {% endif %}
 row:
@@ -455,11 +455,15 @@ dense_lane:
     {{number('LR7', (cout - 1) // 128)}}
     BEQ LR14 LR7 out_tail ;;
 {% endif %}
-    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR4 ; B out_stored ;;
+    B out_store_vector ;;
 {% if cout % 128 %}
 out_tail:
-    ACTIVATE.QUANTIZE identity {{cr.data_sizes}}.H {{oq}} {{cr.out0}} LR4 ;;
+    B out_store_vector ;;
 {% endif %}
+out_store_vector:
+    SET LR7 LR3 ;;
+{% for i in range(stage_digits) %}    ADD LR7 LR7 LR14 ;;{% endfor %}
+    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.tmpout}} LR7 ;;
 out_stored:
     INC LR4 1 ; INC LR14 1 ;;
     {{number('LR7', (cout + 127) // 128)}}
@@ -472,7 +476,93 @@ out_stored:
     ADD LR2 LR2 LR7 ; INC LR8 1 ;;
     {{number('LR7', out0_d3)}}
     BLT.S LR8 LR7 out_x ;;
+    B packed_output_begin ;;
+{% macro packed_direct(tag, pixels) %}
+{% for row in range((4 * cout + 127) // 128) %}
+    MULT.EE LR0 CR0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ; SET LR7 CR0 ;;
+    DEC LR7 1 ;;
+{% set ns = namespace(pos=row*128) %}
+{% for j in range(8) %}
+{% if ns.pos < [row*128+128, pixels*cout]|min %}
+{% set p = ns.pos // cout %}
+{% set c = ns.pos % cout %}
+{% set count = [row*128+128-ns.pos, cout-c, 128-c%128]|min %}
+    SET LR6 LR9 ; SET LR5 CR0 ;;
+    {{number('LR11', p * stage_digits * ob * out0_d3 + (c//128) * stage_digits)}}
+    ADD LR6 LR6 LR11 ;;
+{% if c % 128 %}    INC LR5 {{c%128}} ;;{% endif %}
+    DEC LR5 1 ;;
+    {{number('LR11', count)}}
+    LD.MULT R0 LR6 {{cr.tmpout}} ;;
+direct_{{tag}}_{{row}}_{{j}}:
+    MULT.EE LR5 CR1 0 LR0 {{ds}} {{oq}} ; AGG.SUM.FIRST LR7 {{cr.one_ds}}.L ; INC LR7 1 ; INC LR5 1 ; DEC LR11 1 ; BNE LR11 CR1 direct_{{tag}}_{{row}}_{{j}} ;;
+{% set ns.pos = ns.pos + count %}
+{% endif %}
+{% endfor %}
+    ACTIVATE.QUANTIZE identity {{ds if (row + 1)*128 <= pixels*cout else cr.window_end ~ '.H' if row*128 >= pixels*cout else cr.one_ds ~ '.H' if pixels == 4 else cr.tapstep ~ '.H'}} {{oq}} {{cr.out0}} LR4 ;;
+    INC LR4 1 ;;
+{% endfor %}
+    {{number('LR11', pixels * stage_digits * ob * out0_d3)}}
+    ADD LR9 LR9 LR11 ;;
+{% endmacro %}
+packed_output_begin:
+    SET LR2 CR0 ; SET LR4 CR0 ; SET LR8 CR0 ;;
+packed_direct_x:
+    SET LR9 LR2 ;;
+{% if out0_d2 // 4 %}
+    {{number('LR14', out0_d2 // 4)}}
+packed_direct_y:
+    {{packed_direct('full', 4)}}
+    DEC LR14 1 ; BNE LR14 CR1 packed_direct_y ;;
+{% endif %}
+{% if out0_d2 % 4 %}
+    {{packed_direct('tail', out0_d2 % 4)}}
+{% endif %}
+    {{number('LR11', stage_digits * ob)}}
+    ADD LR2 LR2 LR11 ; INC LR8 1 ;;
+    {{number('LR11', out0_d3)}}
+    BLT.S LR8 LR11 packed_direct_x ;;
     HALT ;;
+{% if false %}
+    SET LR4 CR0 ; SET LR9 CR0 ;;
+{% macro pack_result(tag, pixels) %}
+{% for row in range((4*cout+127)//128) %}
+    SET LR7 CR0 ; DEC LR7 1 ;;
+{% set ns = namespace(pos=row*128) %}
+{% for j in range(8) %}
+{% if ns.pos < [row*128+128, pixels*cout]|min %}
+{% set p = ns.pos // cout %}
+{% set c = ns.pos % cout %}
+{% set count = [row*128+128-ns.pos, cout-c, 128-c%128]|min %}
+    SET LR6 LR9 ; SET LR5 CR0 ;;
+    {{number('LR11', p*((cout+127)//128)+c//128)}}
+    ADD LR6 LR6 LR11 ;
+    INC LR5 {{c%128}} ; DEC LR5 1 ; LD.MULT R0 LR6 {{cr.tmpout}} ;;
+    {{number('LR11', count)}}
+pack_new_{{tag}}_{{row}}_{{j}}:
+    MULT.EE LR5 CR1 0 LR0 {{ds}} {{oq}} ; AGG.SUM.FIRST LR7 {{cr.one_ds}}.L ; INC LR5 1 ; INC LR7 1 ; DEC LR11 1 ; BNE LR11 CR1 pack_new_{{tag}}_{{row}}_{{j}} ;;
+{% set ns.pos = ns.pos + count %}
+{% endif %}
+{% endfor %}
+    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR4 ; INC LR4 1 ;;
+{% endfor %}
+    {{number('LR11', pixels*((cout+127)//128))}}
+    ADD LR9 LR9 LR11 ;;
+{% endmacro %}
+    {{number('LR8', out0_d3)}}
+pack_new_x:
+{% if out0_d2 // 4 %}
+    {{number('LR14', out0_d2 // 4)}}
+pack_new_y:
+    {{pack_result('full', 4)}}
+    DEC LR14 1 ; BNE LR14 CR1 pack_new_y ;;
+{% endif %}
+{% if out0_d2 % 4 %}
+    {{pack_result('tail', out0_d2 % 4)}}
+{% endif %}
+    DEC LR8 1 ; BNE LR8 CR1 pack_new_x ;;
+    HALT ;;
+{% endif %}
 {% if false %}
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
     SET LR8 CR0 ;;
