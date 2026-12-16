@@ -27,8 +27,13 @@
     {% for i in range(5) %}
     LD.LUT {{i}} {{cr.lut}} LR5 {% if i %}; INC LR5 1{% endif %} ;;
     {% endfor %}
-    SET LR10 CR0 ;;
-    {{number('LR5', m)}}
+    SET LR14 CR0 ;;
+    {{number('LR15', in0_d0)}}
+batch:
+    {{number('LR5', in0_d3)}}
+column:
+    {{number('LR4', in0_d2)}}
+    SET LR10 LR14 ;;
 row:
     SET LR11 CR0 ; SET LR12 {{cr.tiles}} ;;
 tile:
@@ -58,7 +63,13 @@ last:
     ACTIVATE.QUANTIZE {{activation}} {{cr.tail}}.H {{oq}} {{cr.out0}} LR13 ; INC LR13 1 ;;
 row_done:
     {% endif %}
+    {{number('LR7', in0_d3 * ((k + 127) // 128))}}
+    ADD LR10 LR10 LR7 ; DEC LR4 1 ;;
+    BNE LR4 CR0 row ;;
     {{number('LR7', (k + 127) // 128)}}
-    ADD LR10 LR10 LR7 ; DEC LR5 1 ;;
-    BNE LR5 CR0 row ;;
+    ADD LR14 LR14 LR7 ; DEC LR5 1 ;;
+    BNE LR5 CR0 column ;;
+    {{number('LR7', (in0_d2 - 1) * in0_d3 * ((k + 127) // 128))}}
+    ADD LR14 LR14 LR7 ; DEC LR15 1 ;;
+    BNE LR15 CR0 batch ;;
     NOP ;; NOP ;; NOP ;; HALT ;;
