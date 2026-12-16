@@ -419,6 +419,61 @@ next_output_row:
     INC LR5 {{stride}} ; ADD LR4 LR4 {{cr.pitch}}.L ;;
 {% if stride == 2 %}ADD LR4 LR4 {{cr.pitch}}.L ;;{% endif %}
     BLT.S LR5 {{cr.output_dims}}.L row ;;
+    SET LR2 CR0 ; SET LR4 CR0 ; SET LR8 CR0 ;;
+out_x:
+    SET LR3 LR2 ; SET LR9 CR0 ;;
+out_y:
+    SET LR6 LR3 ; SET LR14 CR0 ;;
+out_block:
+{% if dw %}
+    LD.MULT R0 LR6 {{cr.tmpout}} ;;
+{% for d in range(stage_digits) %}
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.ADD{{'.FIRST' if loop.first else ''}} ; INC LR6 1 {% if not loop.last %}; LD.MULT R0 LR6 {{cr.tmpout}}{% endif %} ;;
+{% endfor %}
+{% else %}
+    SET LR5 CR0 ;;
+    DEC LR5 1 ;;
+    {{number('LR7', [128, cout]|min)}}
+{% if cout > 128 %}
+    {{number('LR11', cout // 128)}}
+    BLT.S LR14 LR11 dense_count_ready ;;
+    {{number('LR7', cout % 128 if cout % 128 else 128)}}
+dense_count_ready:
+    SET LR5 LR5 ;;
+{% endif %}
+    LD.MULT R0 LR6 {{cr.tmpout}} ;;
+// Dense partials are scalar rows; gather them into the required channel lanes.
+dense_lane:
+{% for d in range(stage_digits) %}
+    MULT.EE LR0 CR1 0 LR0 {{ds}} {{iq}} ; AGG.SUM{{'.FIRST' if loop.first else ''}} LR5 {{cr.one_ds}}.L ; INC LR6 1 {% if loop.first %}; INC LR5 1{% endif %} ; LD.MULT R0 LR6 {{cr.tmpout}} {% if loop.last %}; DEC LR7 1 ; BNE LR7 CR1 dense_lane{% endif %} ;;
+{% endfor %}
+{% endif %}
+    SET LR13 LR6 ;;
+    {{activate('outer', ds)}}
+    SET LR6 LR13 ;;
+{% if cout % 128 %}
+    {{number('LR7', (cout - 1) // 128)}}
+    BEQ LR14 LR7 out_tail ;;
+{% endif %}
+    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR4 ; B out_stored ;;
+{% if cout % 128 %}
+out_tail:
+    ACTIVATE.QUANTIZE identity {{cr.data_sizes}}.H {{oq}} {{cr.out0}} LR4 ;;
+{% endif %}
+out_stored:
+    INC LR4 1 ; INC LR14 1 ;;
+    {{number('LR7', (cout + 127) // 128)}}
+    BLT.S LR14 LR7 out_block ;;
+    {{number('LR7', stage_digits * ob * out0_d3)}}
+    ADD LR3 LR3 LR7 ; INC LR9 1 ;;
+    {{number('LR7', out0_d2)}}
+    BLT.S LR9 LR7 out_y ;;
+    {{number('LR7', stage_digits * ob)}}
+    ADD LR2 LR2 LR7 ; INC LR8 1 ;;
+    {{number('LR7', out0_d3)}}
+    BLT.S LR8 LR7 out_x ;;
+    HALT ;;
+{% if false %}
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
     SET LR8 CR0 ;;
 transpose_channel:
@@ -498,6 +553,7 @@ transpose_same_block:
     {{number('LR7', cout)}}
     BLT.S LR8 LR7 transpose_channel ;;
     HALT ;;
+{% endif %}
 {% if false %}
     # Gather preactivations into channel-local spatial rows before the LUT.
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
