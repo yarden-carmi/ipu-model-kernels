@@ -40,6 +40,11 @@ type = "int"
 min = 1
 max = 65536
 default = 2
+[params.in0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -55,25 +60,34 @@ type = "int"
 min = 1
 max = 65536
 default = 2
+[params.out0_d3]
+type = "int"
+min = 1
+max = 65536
+default = 64
 
 [derived]
-chunks = "ceil(in0_d2 / 128)"
-rows = "in0_d0 * in0_d1 * chunks"
+chunks = "ceil(in0_d3 / 128)"
+rows = "in0_d0 * in0_d1 * in0_d2 * chunks"
 last_row = "rows - 1"
-penultimate = "max(rows - 2, 0)"
-tail = "ds((in0_d2 - 1) % 128 + 1)"
+penultimate_row = "max(0, rows - 2)"
+tail = "ds(min(128, in0_d3))"
+group_end = "max(0, in0_d2 // 9 - 1)"
+channel_end = "in0_d0 * in0_d1 - 1"
+indices0 = "50462976"
+indices1 = "117835012"
+empty = "ds(0)"
 
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2, 2]
 [inputs.operand]
-shape = ["rows", 128]
+shape = ["max(rows, out0_d0 * out0_d1 * ceil(out0_d2 / 9) * ceil(9 * out0_d3 / 128))", 128]
 range = [-2, 2]
-[inputs.masks]
-shape = ["rows", 128]
-range = [-1, 1]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 9) * ceil(9 * out0_d3 / 128)", 128]
+[scratch.scratch]
+shape = [2, 128]
 
 [abi]
 in0 = "CR2"
@@ -82,12 +96,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_operand = "CR6"
 qf_out0 = "CR7"
-rows = "CR8"
-last_row = "CR9"
 tail = "CR10"
-masks = "CR14"
-chunks = "CR11"
-penultimate = "CR12"
+empty = "CR11"
+group_end = "CR9"
+channel_end = "CR8"
+indices0 = "CR12"
+indices1 = "CR13"
+scratch = "CR14"
 
 [cases.default]
 broadcast = "row"
