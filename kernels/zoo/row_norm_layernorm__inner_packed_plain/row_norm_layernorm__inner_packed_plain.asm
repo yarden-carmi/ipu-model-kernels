@@ -9,7 +9,7 @@
 {# Store normalized chunks directly in the consumer's channel-lane layout. #}
 {% set direct_output = false %}
 {% set aligned_output = channels % 128 == 0 %}
-{% set unroll = 2 %}
+{% set unroll = 4 %}
 {% set padded_input = (in0_d1*in0_d2) % 128 and in0_d0 > 1 %}
 {% set fused_row_tail = false %}
 {% set exact_recip = 2**(channels.bit_length()-1) == channels %}
@@ -1243,12 +1243,13 @@ affine_tail:
   {% endfor %}
   {{number('LR10',stage+k)}}
   {% endif %}
-  output_rows_direct:
+  {% for chunk in range(k) %}
   ADD LR6 LR11 {{cr.M}} ; LD.MULT R0 LR11 {{cr.tmp}} ;;
   {{scalar('ADD.FIRST')}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
   ADD LR6 LR6 {{cr.M}} ; {{scalar('ADD')}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
   {{scalar('ADD',fmt=rq)}} ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{tail}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
-  {% if k > 1 %}INC LR11 1 ; INC LR8 1 ; BLT.S LR11 LR10 output_rows_direct ;;{% endif %}
+  {% if not loop.last %}INC LR11 1 ; INC LR8 1 ;;{% endif %}
+  {% endfor %}
   BLT.S LR2 {{cr.rows}} row_loop ;;
   HALT ;;
   {% if false %}
@@ -1456,7 +1457,7 @@ affine_tail:
   HALT ;;
   {% endif %}
    {% if not direct_output %}
-    {% if true %}
+    {% if false %}
     {# Transpose channel-lane residuals into groups of 64 logical rows. #}
     {{emit_packed64()}}
     {% elif false %}
