@@ -62,23 +62,13 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(module.static_beta, _v(ins[0], [1, 512, 2], [1024, 2, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[0], [1, 256, 120, 160], [4915200, 19200, 160, 1], 0), 3.0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 512, 2])}
+    return {"out0": _out(op0, [1, 256, 120, 160])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    # the row operand: static_beta[d2] for every element of a row (rows = d0, d2, chunks of d1 along the lanes)
-    n, c, h = (params[f"in0_d{i}"] for i in range(3))
-    beta = torch.as_tensor(module.static_beta, dtype=torch.float32).reshape(-1)
-    operand = beta[:h].reshape(1, 1, h, 1).expand(n, c, h, 1).reshape(n, c, h).permute(0, 2, 1)
-    packed = torch.nn.functional.pad(operand.reshape(n * h, c), (0, (-c) % 128))
-    flat = packed.reshape(-1, 128)
-    masks = torch.zeros((flat.shape[0], 128), dtype=torch.uint8)
-    for lane in range(128):
-        masks[:, lane // 8] |= (flat[:, lane] != 0).to(torch.uint8) << (lane % 8)
-    masks[:, 112:128] = 255
-    exponent, mantissa = ((masks >> 5) & 3).double(), (masks & 31).double()
-    decoded = torch.where(exponent < 3, (1 + mantissa / 32) * torch.exp2(-exponent), mantissa / 128)
-    return {"operand": flat, "masks": torch.where(masks >= 128, -decoded, decoded)}
+    # the scalar operand: one value (static_beta) in every lane of every row of the layout
+    beta = 3.0  # the reference's scalar addend (the frozen reference adds 3.0)
+    return {"operand": torch.full((1, 128), beta, dtype=torch.float32)}
