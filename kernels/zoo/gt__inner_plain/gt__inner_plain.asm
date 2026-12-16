@@ -1,6 +1,6 @@
-{% set nch = (in0_d2 + 127) // 128 %}
+{% set nch = (in0_d3 + 127) // 128 %}
 {% macro chunk(col) %}
-{% set remain = [128, in0_d2 - col * 128] | min %}
+{% set remain = [128, in0_d3 - col * 128] | min %}
     SET LR4 LR1 ;;
 {% if col %}
     INC LR4 {{ col }} ; LD.MULT.CYCLIC LR4 {{ cr.in0 }} LR0 ;;

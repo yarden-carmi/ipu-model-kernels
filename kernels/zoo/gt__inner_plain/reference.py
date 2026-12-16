@@ -61,7 +61,7 @@ def _sub(module, prefix):
 
 # the replacement's recorded code (§4.6), the operation of op0
 def forward(module, x0):
-    return x0 > 0.0
+    return x0 > 0
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)
@@ -134,8 +134,8 @@ def _cand(forward, kind, module, inputs, args):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    op0 = _cand(forward, 'aten', module, [_v(ins[0], [1, 224, 224], [50176, 224, 1], 0)], [_v(ins[0], [1, 224, 224], [50176, 224, 1], 0), 0])  # the replacement (step 0)
-    return {"out0": _out(op0, [1, 224, 224])}
+    op0 = _cand(forward, 'aten', module, [_v(ins[0], [1, 1, 60, 80], [4800, 4800, 80, 1], 0)], [_v(ins[0], [1, 1, 60, 80], [4800, 4800, 80, 1], 0), 0])  # the replacement (step 0)
+    return {"out0": _out(op0, [1, 1, 60, 80])}
 # ---- end of the frozen reference ----
 
 

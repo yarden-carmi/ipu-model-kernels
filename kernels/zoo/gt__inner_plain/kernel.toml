@@ -4,7 +4,7 @@ formats = ["e3"]
 [params.numel]
 type = "int"
 min = 1
-default = 50176
+default = 4800
 [params.in0_d0]
 type = "int"
 min = 1
@@ -12,11 +12,16 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-default = 224
+default = 1
 [params.in0_d2]
 type = "int"
 min = 1
-default = 224
+default = 60
+[params.in0_d3]
+type = "int"
+min = 1
+max = 128
+default = 80
 [params.out0_d0]
 type = "int"
 min = 1
@@ -24,20 +29,25 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-default = 224
+default = 1
 [params.out0_d2]
 type = "int"
 min = 1
-default = 224
+default = 60
+[params.out0_d3]
+type = "int"
+min = 1
+max = 128
+default = 80
 [derived]
-inrows = "in0_d0 * in0_d1 * ceil(in0_d2 / 128)"
-outrows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
-groups = "in0_d0 * in0_d1"
+inrows = "in0_d0 * in0_d1 * in0_d2"
+outrows = "out0_d0 * out0_d1 * out0_d2"
+groups = "out0_d0 * out0_d1 * out0_d2"
 full = "ds(128)"
-tail = "ds(in0_d2 % 128)"
+tail = "ds(in0_d3 % 128)"
 gain = "constant(0, 254, 1, 1)"
-sixth = "constant(22, 124, 1, 1)"
 boost = "constant(0, 130, 1, 1)"
+sixth = "constant(22, 124, 1, 1)"
 [inputs.in0]
 shape = ["inrows", 128]
 range = [-1.0, 1.0]
