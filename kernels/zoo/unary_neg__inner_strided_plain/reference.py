@@ -62,24 +62,25 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.neg.default(_v(ins[0], [1, 4, 1, 32], [256, 64, 256, 1], 32))
+    r0 = aten.neg.default(_v(ins[0], [1, 6, 512, 64], [393216, 128, 768, 1], 64))
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.cat.default([_v(op0, [1, 4, 1, 32], [128, 32, 128, 1], 0), _v(ins[0], [1, 4, 1, 32], [256, 64, 256, 1], 0)], -1)
+    r0 = aten.cat.default([_v(op0, [1, 6, 512, 64], [196608, 64, 384, 1], 0), _v(ins[0], [1, 6, 512, 64], [393216, 128, 768, 1], 0)], -1)
     op1 = _pick(r0, 0)  # step 0
-    op1 = r_(op1, "s0")  # stored
-    r0 = aten.mul.Tensor(_v(op1, [1, 4, 1, 64], [256, 64, 64, 1], 0), _v(ins[1], [1, 1, 1, 64], [64, 64, 64, 1], 0))
-    op2 = _pick(r0, 0)  # step 1
-    op2 = r_(op2, "s1")  # stored
-    r0 = aten.add.Tensor(_v(ins[2], [1, 4, 1, 64], [256, 64, 256, 1], 0), _v(op2, [1, 4, 1, 64], [256, 64, 64, 1], 0))
-    op3 = _pick(r0, 0)  # step 2
-    return {"out0": _out(op3, [1, 4, 1, 64])}
+    return {"out0": _out(op1, [1, 6, 512, 128])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Row 0: -1 on lanes 0..31 (negation of the rotated half), row 1: +1 on lanes 32..63."""
     import torch
-    mask = torch.zeros(2, 128, dtype=torch.float32)
-    mask[0, 0:32] = -1.0
-    mask[1, 32:64] = 1.0
-    return {"mask": mask}
+    a = torch.zeros(1, 128)
+    if int(params.get("out0_d3", 64)) == 128:
+        a[0, 0:64] = -1.0
+        b = torch.zeros(1, 128)
+        b[0, 64:128] = 1.0
+        return {"negA": a, "posB": b}
+    a[0, 0:32] = -1.0
+    a[0, 64:96] = -1.0
+    b = torch.zeros(1, 128)
+    b[0, 32:64] = 1.0
+    b[0, 96:128] = 1.0
+    return {"negA": a, "posB": b}
