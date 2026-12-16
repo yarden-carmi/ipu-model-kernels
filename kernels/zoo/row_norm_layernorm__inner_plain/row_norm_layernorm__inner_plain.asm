@@ -1290,7 +1290,8 @@ affine_tail:
   {% endif %}
   HALT ;;
   {% endif %}
-  {% if false %}
+  {# Reconstruct the residual planes directly in channel-lane output order. #}
+  {% if true %}
   {{number('LR11',stage)}} SET LR8 CR0 ; SET LR4 CR0 ;;
   ADD LR12 LR11 {{cr.M}} ;; ADD LR15 LR12 {{cr.M}} ;;
   output_rows:
@@ -1315,7 +1316,7 @@ affine_tail:
   INC LR4 1 ;; BLT.S LR4 {{cr.rows}} output_rows ;;
   HALT ;;
   {% endif %}
- {% if true %}
+ {% if false %}
   {{number('LR8',stage)}} SET LR9 CR0 ; SET LR2 CR0 ;;
  {{number('LR11',rows)}} {{number('LR12',channels // 32)}} {{number('LR13',128)}} {{number('LR4',32)}}
  new_pack_row:
