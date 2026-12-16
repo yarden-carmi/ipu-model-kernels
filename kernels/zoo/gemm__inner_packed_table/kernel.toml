@@ -3,7 +3,7 @@ op = "gemm_table"
 formats = ["e1", "e2"]
 [params.act_out0]
 type = "str"
-choices = ["gelu"]
+choices = ["hardsigmoid", "hardswish", "silu", "gelu", "gelu_tanh"]
 default = "gelu"
 [params.bias]
 type = "bool"
@@ -55,43 +55,45 @@ max = 65535
 default = 1
 [derived]
 tiles = "ceil(n / 128)"
-groups = "in0_d0 * in0_d1"
-weight_rows = "tiles * k * 3 + 1"
-tap_count = "k"
-tail = "ds((n - 1) % 128 + 1)"
-full = "ds(128)"
+tail = "halves(ds(128), ds((n - 1) % 128 + 1))"
+empty = "ds(0)"
+fine = "qf(1, 3, 8)"
+full = "halves(ds(128), ds((n - 1) % 128 + 1))"
+out_tail = "halves(ds((2 * n - 1) % 128 + 1), qf(1, 3, 8))"
+group_size = "2 * in0_d2"
+mval = "m"
 [inputs.in0]
-shape = ["in0_d0 * ceil(in0_d1 / 16) * ceil(16 * in0_d2 / 128)", 128]
+shape = ["in0_d0 * ceil(in0_d1 / 2) * ceil(2 * in0_d2 / 128)", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["m * ceil(n / 128)", 128]
 range = [-2, 2]
 [inputs.w]
-shape = ["weight_rows", 128]
-range = [-1, 1]
-[inputs.b]
-shape = ["tiles * 3", 128]
+shape = ["ceil(2 * n / 128) * 2 * (k + 1) + 1", 128]
 range = [-1, 1]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
-[inputs.guard]
-shape = [5, 128]
-range = [-4, 4]
+[inputs.neg]
+shape = [4, 128]
+range = [-16, 0]
 [scratch.tmp]
-shape = [128, 128]
+shape = [32, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 128)", 128]
+shape = ["m * ceil(2 * n / 128)", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
 out0 = "CR4"
-b = "CR5"
 lut = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
-guard = "CR9"
-groups = "CR10"
-tmp = "CR11"
-tail = "CR12"
-full = "CR13"
-tap_count = "CR14"
-tiles = "CR15"
+neg = "CR13"
+tmp = "CR10"
+in1 = "CR5"
+qf_in1 = "CR9"
+full = "CR11"
+out_tail = "CR12"
+group_size = "CR14"
+mval = "CR15"
 [cases.default]
