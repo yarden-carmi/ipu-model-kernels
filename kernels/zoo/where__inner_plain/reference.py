@@ -63,9 +63,9 @@ def _sub(module, prefix):
 def forward(module, x0, x1, x2):
     import torch
     m = -x0.to(torch.int32)
-    a = x1.contiguous().view(torch.int32)
-    b = x2.contiguous().view(torch.int32)
-    return (b ^ ((a ^ b) & m)).view(torch.float32)
+    u = x1.contiguous().view(torch.int32) & m
+    v = x2.contiguous().view(torch.int32) & ~m
+    return (u + v).view(torch.float32)
 
 
 # how the model run calls it (§4.6, pathcheck.call_candidate)
@@ -138,13 +138,13 @@ def _cand(forward, kind, module, inputs, args):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    op0 = _cand(forward, 'select_where', module, [(_v(ins[0], [1, 1, 60, 80], [4800, 4800, 80, 1], 0)).bool(), module.op0_const0, _v(ins[1], [1, 1, 60, 80], [4800, 4800, 80, 1], 0)], [(_v(ins[0], [1, 1, 60, 80], [4800, 4800, 80, 1], 0)).bool(), module.op0_const0, _v(ins[1], [1, 1, 60, 80], [4800, 4800, 80, 1], 0)])  # the replacement (step 0)
-    return {"out0": _out(op0, [1, 1, 60, 80])}
+    op0 = _cand(forward, 'select_where', module, [(_v(ins[0], [1, 224, 224], [50176, 224, 1], 0)).bool(), module.op0_const0, _v(ins[1], [1, 28, 8, 28, 8], [0, 28, 6272, 1, 784], 0).reshape([1, 224, 224])], [(_v(ins[0], [1, 224, 224], [50176, 224, 1], 0)).bool(), module.op0_const0, _v(ins[1], [1, 28, 8, 28, 8], [0, 28, 6272, 1, 784], 0).reshape([1, 224, 224])])  # the replacement (step 0)
+    return {"out0": _out(op0, [1, 224, 224])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    # dimension 3 (80) on the 128 lanes, zero-padded; rows in order [0, 1, 2]
+    # Last dimension is independently padded to full rows.
     a = module.op0_const0.reshape(-1, module.op0_const0.shape[-1]).contiguous()
     a = torch.nn.functional.pad(a, (0, (-a.shape[-1]) % 128))
-    return {"a": a}
+    return {"a": torch.cat((a.reshape(-1, 128), torch.ones((1, 128), dtype=a.dtype, device=a.device)), dim=0)}
