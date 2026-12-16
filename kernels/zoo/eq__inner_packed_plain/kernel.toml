@@ -62,6 +62,8 @@ default = 80
 rows = "in0_d0 * in0_d1 * in0_d2"
 full = "ds(128)"
 gain = "constant(0, 191, 1, 1)"
+zero = "ds(0)"
+outrows = "5 * in0_d0 * in0_d1 * in0_d2"
 tail = "ds(in0_d3)"
 groups = "in0_d0 * in0_d1 * in0_d2 // 2"
 [inputs.in0]
@@ -73,7 +75,7 @@ shape = [1, 128]
 [scratch.work]
 shape = [2, 128]
 [outputs.out0]
-shape = ["rows", 128]
+shape = ["outrows", 128]
 [cases.default]
 numel = 4800
 in0_d0 = 1
@@ -97,6 +99,7 @@ work = "CR5"
 rows = "CR6"
 full = "CR7"
 gain = "CR8"
+zero = "CR14"
 qf_in0 = "CR9"
 qf_in1 = "CR10"
 qf_out0 = "CR11"
