@@ -1,19 +1,20 @@
-chain = ["bool_not_elementwise"]
+chain = ["bool_equal_false_elementwise"]
 chain_in = ["in0"]
 chain_out = ["out0"]
 
 [layout.in0]
-lanes = 2
-rows = [0, 1]
+lanes = 3
+rows = [0, 1, 2]
 
-[format.in0]
-format = "e5"
+[layout.out0]
+lanes = 3
+rows = [0, 1, 2]
 
-[format.out0]
-format = "e5"
 [view.in0]
 kind = "whole"
-[layout.out0]
-# Preserve last-dimension rows, avoiding cross-item format mixing.
-lanes = 2
-rows = [0, 1]
+
+[format.in0]
+format = "e3"
+
+[format.out0]
+format = "e3"

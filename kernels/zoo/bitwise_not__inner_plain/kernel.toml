@@ -1,5 +1,5 @@
 [kernel]
-op = "bool_not_elementwise"
+op = "bool_equal_false_elementwise"
 formats = ["e3"]
 
 [params.in0_d0]
@@ -8,41 +8,61 @@ default = 1
 min = 1
 [params.in0_d1]
 type = "int"
-default = 224
+default = 1
 min = 1
 [params.in0_d2]
 type = "int"
-default = 224
+default = 60
 min = 1
+[params.in0_d3]
+type = "int"
+default = 80
+min = 1
+max = 128
 [params.out0_d0]
 type = "int"
 default = 1
 min = 1
 [params.out0_d1]
 type = "int"
-default = 224
+default = 1
 min = 1
 [params.out0_d2]
 type = "int"
-default = 224
+default = 60
 min = 1
+[params.out0_d3]
+type = "int"
+default = 80
+min = 1
+max = 128
 [params.numel]
 type = "int"
-default = 50176
+default = 4800
 min = 1
 
+[cases.default]
+numel = 4800
+in0_d0 = 1
+in0_d1 = 1
+in0_d2 = 60
+in0_d3 = 80
+out0_d0 = 1
+out0_d1 = 1
+out0_d2 = 60
+out0_d3 = 80
+
 [derived]
-rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
-groups = "out0_d0 * out0_d1"
-last = "ceil(out0_d2 / 128) - 1"
-tail = "ds((out0_d2 - 1) % 128 + 1)"
+rows = "out0_d0 * out0_d1 * out0_d2"
+last = "out0_d0 * out0_d1 * out0_d2"
+valid = "ds(out0_d3)"
 full = "ds(128)"
 gain = "constant(0, 254, 1, 1)"
 sixth = "constant(22, 124, 1, 1)"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
-range = [-1, 1]
+shape = ["in0_d0 * in0_d1 * in0_d2", 128]
+range = [0, 1]
 [inputs.lut_exp2]
 shape = [5, 128]
 [scratch.pos]
@@ -62,12 +82,11 @@ qf_out0 = "CR5"
 gain = "CR6"
 sixth = "CR7"
 full = "CR8"
-groups = "CR9"
 pos = "CR10"
 neg = "CR11"
 last = "CR12"
-tail = "CR13"
+valid = "CR13"
 ones = "CR14"
 lut_exp2 = "CR15"
 
-[cases.default]
+

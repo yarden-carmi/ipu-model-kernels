@@ -1,4 +1,4 @@
-# Saturate both signs separately so logical-not handles every nonzero input.
+# x == False for a boolean x: the gate of each sign, saturated, then their complement (logical not).
 {% macro boost(row) %}
     LD.MULT.CYCLIC LR0 {{ row }} LR0 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
@@ -25,7 +25,7 @@
     INC LR2 1 ;;
 {% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR4 CR0 ;;
+    SET LR3 CR0 ;;
     LD.LUT 0 {{ cr.lut_exp2 }} LR0 ;;
     LD.LUT 1 {{ cr.lut_exp2 }} LR1 ; INC LR1 1 ;;
     LD.LUT 2 {{ cr.lut_exp2 }} LR1 ; INC LR1 1 ;;
@@ -34,15 +34,8 @@
     LD.MULT R0 LR0 {{ cr.in0 }} ;;
     MULT.VE LR0 CR0 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
     ACTIVATE.QUANTIZE exp2 {{ cr.full }}.L {{ cr.qf_in0 }}.L {{ cr.ones }} LR0 ;;
-group:
-    SET LR3 CR0 ;;
-    BEQ LR3 {{ cr.last }} tail ;;
 row:
-    {{ run(cr.full) }}
+    {{ run(cr.valid) }}
     INC LR3 1 ;;
     BLT.S LR3 {{ cr.last }} row ;;
-tail:
-    {{ run(cr.tail) }}
-    INC LR4 1 ;;
-    BLT.S LR4 {{ cr.groups }} group ;;
     HALT ;;
