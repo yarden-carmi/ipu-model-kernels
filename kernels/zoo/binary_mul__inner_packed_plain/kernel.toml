@@ -28,13 +28,18 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 1
-default = 1
+max = 1024
+default = 144
 [params.in0_d2]
 type = "int"
-min = 1
-max = 128
-default = 2
+min = 10
+max = 18
+default = 14
+[params.in0_d3]
+type = "int"
+min = 14
+max = 14
+default = 14
 [params.in1_d0]
 type = "int"
 min = 1
@@ -43,14 +48,18 @@ default = 1
 [params.in1_d1]
 type = "int"
 min = 1
-max = 1
-default = 1
+max = 1024
+default = 144
 [params.in1_d2]
 type = "int"
-min = 128
-max = 1024
-multiple_of = 128
-default = 1024
+min = 1
+max = 1
+default = 1
+[params.in1_d3]
+type = "int"
+min = 1
+max = 1
+default = 1
 [params.out0_d0]
 type = "int"
 min = 1
@@ -59,35 +68,36 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 1
-default = 1
+max = 1024
+default = 144
 [params.out0_d2]
 type = "int"
-min = 1
-max = 1024
-default = 2
+min = 10
+max = 18
+default = 14
 [params.out0_d3]
 type = "int"
-min = 128
-max = 1024
-multiple_of = 128
-default = 1024
+min = 14
+max = 14
+default = 14
 
 [derived]
-all = "ds(128)"
-c127 = "127"
-c64 = "64"
-gm1 = "in1_d2 // 128 - 1"
-icm1 = "out0_d2 - 1"
+all = "ds(126)"
+tail = "ds(((out0_d2 - 1) % 9 + 1) * 14)"
+one = "1"
+c128 = "128"
+chm1 = "out0_d1 - 1"
+gm1 = "(out0_d2 + 8) // 9 - 1"
+icm1 = "out0_d1 - 1"
 
 [inputs.in0]
-shape = ["in0_d2 * 2", 128]
+shape = ["in0_d0 * in0_d1 * ((in0_d2 + 8) // 9)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * in1_d2 // 128", 128]
+shape = ["(2 * in1_d1 + 127) // 128", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d1 * out0_d3 // 128", 128]
+shape = ["out0_d0 * out0_d1 * ((out0_d2 + 8) // 9)", 128]
 
 [cases.default]
 
@@ -99,7 +109,9 @@ qf_in0 = "CR4"
 qf_in1 = "CR8"
 qf_out0 = "CR5"
 all = "CR14"
-c127 = "CR7"
-c64 = "CR12"
-gm1 = "CR10"
-icm1 = "CR11"
+one = "CR9"
+c128 = "CR13"
+chm1 = "CR11"
+gm1 = "CR12"
+icm1 = "CR10"
+tail = "CR15"
