@@ -60,14 +60,14 @@ height = "in0_d2"
 width = "in0_d3 - 1"
 segment_limit = "in0_d3 - 2"
 half = "constant(0, 126, 1, 1)"
-pair_limit = "in0_d2 // 2 - 1"
+pair_limit = "in0_d2 - 1"
 channel_limit = "in0_d1 - 1"
 single = "ds(out0_d3)"
 [inputs.in0]
 shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 2)", "ceil(out0_d3 * 2 / 128) * 128"]
+shape = ["out0_d1", "out0_d2", "ceil(out0_d3 / 64)", "128"]
 [abi]
 in0 = "CR2"
 out0 = "CR3"
