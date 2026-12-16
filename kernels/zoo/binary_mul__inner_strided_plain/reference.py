@@ -62,23 +62,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.mul.Tensor(module.op0_const0, _v(ins[0], [1, 3, 512, 64], [98304, 64, 192, 1], 0))
+    r0 = aten.mul.Tensor(_v(ins[0], [1, 9, 1, 32], [576, 64, 64, 2], 0), _v(ins[1], [1, 1, 1, 32], [32, 32, 32, 1], 0))
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 3, 512, 64])}
+    return {"out0": _out(op0, [1, 9, 1, 32])}
 # ---- end of the frozen reference ----
 
 
-def _q(x):
-    """Round x to five mantissa bits (the e2m5 grid), element by element."""
-    import math
-    if x == 0:
-        return 0.0
-    u = 2.0 ** (math.floor(math.log2(abs(x))) - 5)
-    return round(x / u) * u
-
-
 def fold(module, **params):
-    s = float(module.op0_const0)
-    hi = _q(s)
-    lo = _q(s - hi)
-    return {"const_hi": torch.full((128,), hi), "const_lo": torch.full((128,), lo)}
+    return {}
