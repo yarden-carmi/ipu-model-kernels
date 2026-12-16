@@ -58,23 +58,32 @@ pack_start:
     DEC LR2 1 ;;
     SET LR3 {{ cr.bn }}.L ; SET LR4 CR0 ;;
     INC LR4 128 ;;
-    BGT.S {{ cr.bn }}.H LR4 copy_head ;;
 pack_head:
-    SET LR4 {{ cr.m }} ;;
-pack_group:
-    SET LR5 {{ cr.phead }}.L ; SET LR7 CR0 ;;
-    DEC LR7 1 ;;
+    SET LR4 {{ cr.m }} ; SET LR7 CR0 ; SET LR5 CR0 ;;
+    SET LR9 CR0 ;;
+    DEC LR7 1 ; INC LR5 126 ; INC LR9 127 ;;
     MULT.VE LR0 CR0 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ;;
 pack_row:
-    LD.MULT R0 LR1 {{ cr.tmp }} ; SET LR6 CR0 ; SET LR8 {{ cr.bn }}.H ;;
+    SET LR8 {{ cr.bn }}.H ;;
+pack_tile:
+    LD.MULT R0 LR1 {{ cr.tmp }} ; SET LR6 CR0 ;;
     DEC LR6 1 ; INC LR1 1 ;;
 pack_element:
-    MULT.EE LR6 CR1 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.one }}.L ; INC LR6 1 ; INC LR7 1 ; DEC LR8 1 ; BGT.S LR8 CR1 pack_element ;;
-    DEC LR4 1 ; DEC LR5 1 ; BEQ LR4 CR1 pack_store_last ;;
-    BNE LR5 CR0 pack_row ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; B pack_group ;;
+    MULT.EE LR6 CR1 0 LR0 {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L ; AGG.SUM.FIRST LR7 {{ cr.one }}.L ; INC LR6 1 ; INC LR7 1 ; DEC LR8 1 ; BEQ LR7 LR5 pack_full ;;
+pack_continue:
+    BEQ LR8 CR0 pack_row_done ;;
+    BLT.S LR6 LR9 pack_element ;;
+    B pack_tile ;;
+pack_full:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; SET LR7 CR0 ;;
+    DEC LR7 1 ; B pack_continue ;;
+pack_row_done:
+    DEC LR4 1 ; BGT.S LR4 CR1 pack_row ;;
 pack_store_last:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.dsfull }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ; DEC LR3 1 ; BGT.S LR3 CR1 pack_head ;;
+    BLT.S LR7 CR0 pack_next ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.one }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; INC LR2 1 ;;
+pack_next:
+    DEC LR3 1 ; BGT.S LR3 CR1 pack_head ;;
     HALT ;;
 copy_head:
     SET LR4 {{ cr.m }} ;;
