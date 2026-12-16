@@ -1,3 +1,5 @@
+{# Remap: the input's lanes are d1 (channels), its rows d0, d2, d3; this program's lane-2 role is d1. #}
+{% set _sw = in0_d1 %}{% set in0_d1 = in0_d2 %}{% set in0_d2 = _sw %}
 {# Read each handed lane-3 row in place. #}
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set qo = cr.qf_out0 ~ '.L' %}
@@ -320,12 +322,31 @@ row:
 {{ num('LR8', rows * chunks) }}
 {{ num('LR9', rows * chunks - 2) }}
 {{ num('LR10', 7) }}
+{# Staged rows are (plane b*d2+h, channel c, chunk k); output rows are (b, c, h, k): nest the loops. #}
+{{ num('LR15', rows * chunks) }}
+{{ num('LR9', out0_d2 * out0_d1 * chunks) }}
+{{ num('LR11', out0_d1 * chunks) }}
+    SET LR4 CR0 ;;
+{{ num('LR14', out0_d0 - 1) }}
+direct_batch:
+    SET LR13 LR4 ;;
+{{ num('LR12', out0_d1 - 1) }}
+direct_channel:
+    SET LR5 LR13 ;;
+{{ num('LR6', out0_d2 - 1) }}
+direct_height:
+    SET LR2 LR5 ; ADD LR8 LR5 LR15 ;;
+{{ num('LR3', chunks - 1) }}
 direct_output:
     LD.MULT R0 LR2 {{ cr.staged }} ;;
     LD.MULT R1 LR8 {{ cr.staged }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.ADD.FIRST ;;
     MULT.VE LR1 CR1 0 LR0 {{ full }} {{ cr.zero_ds }}.H ; ACC.ADD ; LD.MULT R0 LR10 {{ cr.tmp }} ;;
-    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act }} {{ full }} {{ qo }} {{ cr.out0 }} LR7 ; INC LR7 1 ; INC LR2 1 ; INC LR8 1 ; BLT.S LR7 LR9 direct_output ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act }} {{ full }} {{ qo }} {{ cr.out0 }} LR7 ; INC LR7 1 ; INC LR2 1 ; INC LR8 1 ;;
+    DEC LR3 1 ; BNE LR3 CR0 direct_output ;;
+    ADD LR5 LR5 LR11 ; DEC LR6 1 ; BNE LR6 CR0 direct_height ;;
+    INC LR13 {{ chunks }} ; DEC LR12 1 ; BNE LR12 CR0 direct_channel ;;
+    ADD LR4 LR4 LR9 ; DEC LR14 1 ; BNE LR14 CR0 direct_batch ;;
     HALT ;;
 {% if opack > 1 %}
 {{ num('LR2', rows * chunks) }}
