@@ -49,20 +49,31 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [4, 256, 288], [73728, 288, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 256, 768], [196608, 768, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [4, 256, 144], [1, 4, 1024], 0), _v(op0, [4, 256, 144], [36864, 144, 1], 0))
-    op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [4, 256, 144])}
+    return {"out0": _out(op0, [1, 256, 30522])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = module.weight.detach()
-    n, k = weight.shape
-    bias = module.bias.detach() if params["s0_bias"] else weight.new_zeros(n)
-    tiles = (n + 127) // 128
-    w = torch.nn.functional.pad(weight, (0, 0, 0, tiles * 128 - n)).reshape(tiles, 128, k).permute(0, 2, 1)
-    b = torch.nn.functional.pad(bias, (0, tiles * 128 - n)).reshape(tiles, 1, 128)
-    return {"w": torch.cat((torch.cat((b, w), dim=1).reshape(-1, 128), weight.new_zeros(1, 128)), dim=0).contiguous()}
+    """Fold the output scale into linear parameters, then split into radix-16 planes."""
+    k, n = int(params["k"]), int(params["n"])
+    weight = module.weight.detach().reshape(n, k) if k <= 64 else module.weight.detach().reshape(k, n).transpose(0, 1)
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    if False:
+        chunks = (k + 127) // 128
+        data = torch.cat((bias.repeat(128), torch.nn.functional.pad(weight.reshape(-1), (0, chunks * 128 - k)), weight.new_ones(128))).reshape(-1, 128)
+        return {"w": torch.nn.functional.pad(data, (0, 0, 0, k + 2 - data.shape[0]))}
+    if n == 1:
+        chunks = (k + 127) // 128
+        w = torch.nn.functional.pad(weight, (0, chunks * 128 - k)).reshape(n, chunks, 128)
+        b = torch.nn.functional.pad(bias[:, None], (0, 127)).unsqueeze(1)
+        data = torch.cat((b, w), dim=1).reshape(-1, 128)
+        total = max(n * (chunks + 1), ((n + 127) // 128) * (k + 1)) + 1
+        return {"w": torch.nn.functional.pad(data, (0, 0, 0, total - data.shape[0]))}
+    data = torch.cat((bias[:, None], weight), dim=1)
+    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
+    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
+    rows = rows.reshape(-1, 128)
+    total = ((n + 127) // 128) * (k + 1) + 1
+    return {"w": torch.nn.functional.pad(rows, (0, 0, 0, total - rows.shape[0]))}
