@@ -62,20 +62,24 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1, 768], [768, 768, 1], 0), module.weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 3072, 128, 128], [50331648, 16384, 128, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu.default(_v(op0, [1, 1, 3072], [3072, 3072, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 768, 128, 128], [12582912, 16384, 128, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1, 3072])}
+    r0 = aten.relu.default(_v(op1, [1, 768, 128, 128], [12582912, 16384, 128, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 768, 128, 128])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     """Weights laid out as rows of 128 output channels: row (tile, j) holds channel lanes of input j (j=0 the bias)."""
     k, n = int(params["k"]), int(params["n"])
-    weight = module.weight.detach().reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params.get("bias") else weight.new_zeros(n)
-    data = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    return {"w": rows.reshape(-1, 128)}
+    scale = module.op1_weight.detach() / torch.sqrt(module.op1_running_var.detach() + 1e-5)
+    weight = module.op0_weight.detach().reshape(n, k) * scale[:, None]
+    bias = module.op1_bias.detach() - module.op1_running_mean.detach() * scale
+    rows = torch.nn.functional.pad(torch.cat((bias[:, None], weight), 1), (0, (-(k + 1)) % 128)).reshape(-1, 128)
+    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
+    step = torch.ldexp(torch.ones_like(rows[:, :1]), exp - 6)
+    high = torch.round(rows / step) * step
+    return {"w": torch.stack((high, rows - high), dim=1).reshape(-1, 128)}
