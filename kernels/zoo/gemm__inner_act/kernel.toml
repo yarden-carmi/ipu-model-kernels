@@ -65,20 +65,23 @@ max = 65536
 default = 128
 
 [derived]
-full = "ds(128)"
+full = "halves(ds(128), ds(0))"
 tail = "ds((out0_d3 - 1) % 128 + 1)"
 spatial = "in0_d2 * ceil(in0_d3 / 128)"
 batches = "in0_d0"
 batchstep = "in0_d1 * spatial"
 wrows = "2 * ceil((k + 1) / 128)"
 limit = "127"
+chunks = "ceil(out0_d3 / 128)"
+outstep = "2 * ceil(out0_d3 / 256)"
+rowjump = "out0_d1 * outstep - chunks"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 [inputs.w]
 shape = ["n * wrows", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2 * outstep", 128]
 
 [abi]
 in0 = "CR2"
@@ -91,10 +94,11 @@ full = "CR8"
 tail = "CR9"
 k = "CR10"
 n = "CR11"
-batches = "CR12"
+batches = "LR10"
 batchstep = "CR13"
 wrows = "CR14"
 limit = "CR15"
+rowjump = "CR12"
 
 [cases.default]
 k = 768
