@@ -62,11 +62,21 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 4, 1, 1024], [4096, 1024, 1024, 1], 0), _v(ins[1], [1, 1, 1, 1024], [1024, 1024, 1024, 1], 0))
+    r0 = aten.add.Tensor(module.static_alpha, _v(ins[0], [1, 128, 2, 3], [768, 6, 3, 1], 0))
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 4, 1, 1024])}
+    return {"out0": _out(op0, [1, 128, 2, 3])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    return {}
+    # the row operand: op0_const0[d0, d3] for every row of one (d0, chunk of d3 along the lanes), rows in in0's
+    # order: d1 outer, then d0, then d2, the chunk innermost.
+    n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
+    chunks = (w + 127) // 128
+    const = (module.static_alpha if hasattr(module, "static_alpha") else module.op0_const0).to(torch.float32)
+    const = const.reshape([1] * (4 - const.dim()) + list(const.shape))
+    # the constant's trailing [h, w] block, broadcast over the piece's n and c
+    const = const[..., :h, :w].expand(n, c, h, w)
+    const = torch.nn.functional.pad(const, (0, chunks * 128 - w))
+    operand = const.contiguous()
+    return {"operand": operand.reshape(-1, 128)}
