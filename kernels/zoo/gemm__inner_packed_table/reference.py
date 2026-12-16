@@ -59,7 +59,7 @@ def reference(module, *ins, _round=None, **params):
 
 def fold(module, **params):
     n, k = params["n"], params["k"]
-    w = module.weight.double().reshape(k, n).t() if params['act_out0'] == 'gelu_tanh' else module.weight.double().reshape(n, k)
+    w = module.weight.double().reshape(n, k) if params['m'] != 1 else module.weight.double().reshape(k, n).t()
     b = module.bias.double().reshape(n, 1) if params['bias'] else w.new_zeros(n, 1)
     rows = torch.nn.functional.pad(torch.cat((b, w), dim=1), (0, 0, 0, (-n) % 128))
     rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
@@ -70,4 +70,4 @@ def fold(module, **params):
     digits = torch.stack((hi, rem), dim=2).reshape(-1, 128)
     lower = -3 if params['act_out0'] in ('hardswish', 'hardsigmoid') else -15.75
     return {"w": torch.nn.functional.pad(digits, (0, 0, 0, 1)),
-            "neg": torch.tensor([lower, -1 / 8, 1 / 128, 1 / 32])[:, None].expand(-1, 128)}
+            "neg": torch.tensor([lower, -31 / 512, 1 / 256, 1 / 32])[:, None].expand(-1, 128)}

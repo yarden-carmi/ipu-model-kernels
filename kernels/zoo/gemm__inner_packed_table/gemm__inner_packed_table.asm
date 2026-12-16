@@ -41,7 +41,7 @@ tile:
     {% if k // 128 %}{{chunks(k // 128, 128, 'full')}}{% endif %}
     {% if k % 128 %}{{chunks(1, k % 128, 'tail')}}{% endif %}
     SET LR1 CR0 ; SET LR2 CR0 ; LD.MULT R0 LR1 {{cr.neg}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.MAX {% if true %}; INC LR1 1 ; LD.MULT R0 LR1 {{cr.neg}}{% endif %} ;;
+    MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.MAX ; INC LR1 1 ; LD.MULT R0 LR1 {{cr.neg}} ;;
     {% if act_out0 in ['gelu', 'gelu_tanh'] %}
     MULT.VE LR0 CR1 0 LR0 {{full}} {{iq}} ; ACC.ADD ; INC LR1 1 ; LD.MULT R0 LR1 {{cr.neg}} ; ACTIVATE.QUANTIZE generic {{full}} {{cr.fine}}.L {{cr.tmp}} LR2 ;;
     {% for i in range(31) %}
@@ -61,7 +61,7 @@ last:
     ACTIVATE.QUANTIZE {{activation}} {{cr.tail}}.H {{oq}} {{cr.out0}} LR13 ; INC LR13 1 ;;
 row_done:
     {% endif %}
-    {{number('LR7', ((in0_d1 + 255) // 256) * 256 * ((k + 127) // 128))}}
+    {{number('LR7', ((in0_d1 + 15) // 16) * ((16 * k + 127) // 128))}}
     ADD LR14 LR14 LR7 ; DEC LR4 1 ;;
     BNE LR4 CR0 row ;;
     {{number('LR7', (k + 127) // 128)}}
