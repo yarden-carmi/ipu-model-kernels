@@ -1230,7 +1230,6 @@ affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
            {% if k > unroll %}BLT.S LR2 {{ cr.rows }} row_loop ;;{% endif %}
-  {{emit_packed64()}}
   {% if false %}
   {# Transpose normalized residual planes into the consumer's 64-token tiles. #}
   {{number('LR11',stage)}} ADD LR12 LR11 {{cr.M}} ;;
@@ -1300,8 +1299,7 @@ affine_tail:
   LD.MULT R0 LR11 {{cr.tmp}} ;;
   MULT.VE LR0 CR1 0 LR0 {{full}} {{q}} ; ACC.ADD.FIRST ; LD.MULT R0 LR12 {{cr.tmp}} ;;
   MULT.VE LR0 CR1 0 LR0 {{full}} {{q}} ; ACC.ADD ; LD.MULT R0 LR15 {{cr.tmp}} ;;
-  MULT.VE LR0 CR1 0 LR0 {{full}} {{rq}} ; ACC.ADD ;;
-  INC LR5 1 ;;
+  MULT.VE LR0 CR1 0 LR0 {{full}} {{rq}} ; ACC.ADD ; INC LR5 1 ;;
   {% if channels % 128 %}
   {{number('LR6',k)}} BEQ LR5 LR6 output_tail ;;
   {% endif %}
@@ -1317,19 +1315,20 @@ affine_tail:
   INC LR4 1 ;; BLT.S LR4 {{cr.rows}} output_rows ;;
   HALT ;;
   {% endif %}
- {% if false %}
- {{number('LR8',stage)}} SET LR9 CR0 ; SET LR2 CR0 ;;
+ {% if true %}
+  {{number('LR8',stage)}} SET LR9 CR0 ; SET LR2 CR0 ;;
  {{number('LR11',rows)}} {{number('LR12',channels // 32)}} {{number('LR13',128)}} {{number('LR4',32)}}
  new_pack_row:
  SET LR5 LR12 ; SET LR6 CR0 ;;
  new_pack_group:
  SET LR7 CR0 ; ADD LR1 LR8 {{cr.M}} ; LD.MULT R0 LR8 {{cr.tmp}} ;;
+ {# Prime the residual plane once; the loop reloads the next lane ahead. #}
+ ADD LR3 LR6 LR13 ; LD.MULT R1 LR1 {{cr.tmp}} ;;
  new_pack_lane:
- LD.MULT R1 LR1 {{cr.tmp}} ; ADD LR3 LR6 LR13 ;;
  MULT.EE LR6 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR7 {{cr.half}}.H ; ADD LR1 LR1 {{cr.M}} ;;
  MULT.EE LR3 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR7 {{cr.half}}.H ; LD.MULT R1 LR1 {{cr.tmp}} ;;
- MULT.EE LR3 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM LR7 {{cr.half}}.H ; INC LR6 1 ; INC LR7 1 ; SUB LR1 LR1 {{cr.M}} ;;
- BLT.S LR7 LR4 new_pack_lane ;;
+ MULT.EE LR3 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM LR7 {{cr.half}}.H ; INC LR6 1 ; INC LR7 1 ; SUB LR1 LR1 {{cr.M}} ; LD.MULT R1 LR1 {{cr.tmp}} ;;
+ ADD LR3 LR6 LR13 ; BLT.S LR7 LR4 new_pack_lane ;;
  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.outtail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR9 ;;
  INC LR9 1 ;;
  BLT.S LR6 LR13 new_pack_next ;;
@@ -1436,7 +1435,7 @@ affine_tail:
   HALT ;;
   {% endif %}
    {% if not direct_output %}
-    {% if true %}
+    {% if false %}
     {# Transpose channel-lane residuals into groups of 64 logical rows. #}
     {{emit_packed64()}}
     {% elif false %}
