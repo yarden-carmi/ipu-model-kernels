@@ -5,7 +5,7 @@ chain_out = ["out0"]
 [layout.in0]
 lanes = 0
 rows = [1, 2]
-pack = "max(1, min(32, 128 // d0))"
+pack = 32
 
 [view.in0]
 kind = "whole"
