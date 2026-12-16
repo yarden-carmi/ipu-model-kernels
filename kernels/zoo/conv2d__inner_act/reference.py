@@ -49,15 +49,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    import types
-    ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
-    module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
-                                      for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 112, 112], [802816, 12544, 112, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 148, 196], [1856512, 29008, 196, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 64, 112, 112], [802816, 12544, 112, 1], 0))
+    r0 = aten.relu.default(_v(op0, [1, 64, 148, 196], [1856512, 29008, 196, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 64, 112, 112])}
+    return {"out0": _out(op1, [1, 64, 148, 196])}
 # ---- end of the frozen reference ----
 
 
@@ -94,10 +90,11 @@ def fold(module, **params):
     rows = rows.reshape(rows.shape[0], -1, 128).transpose(0, 1)
     residual = rows
     digits = []
-    for _ in range(5):
+    for _ in range(1 if groups == cin == cout else 3):
         _, exp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
-        step = torch.exp2(exp.double() - 4)
-        digit = (residual / step).round().clamp(-15, 15) * step
+        bits = 6 if groups == cin == cout else 4
+        step = torch.exp2(exp.double() - bits)
+        digit = (residual / step).round().clamp(-(2 ** bits - 1), 2 ** bits - 1) * step
         digits.append(digit)
         residual = residual - digit
     digits.append(residual)
