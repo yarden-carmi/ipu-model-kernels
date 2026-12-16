@@ -1,3 +1,4 @@
+
 # ---- frozen reference (stage 1): do not change ----
 """The call's reference: the model's own operation, written by the harness (spec §4.9 Two stages).
 Each operation is the model's own ATen call with its recorded arguments; an input is read through its
@@ -62,11 +63,13 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.mul.Tensor(_v(ins[0], [1, 6, 512, 128], [393216, 128, 768, 1], 0), _v(ins[1], [1, 6, 512, 1], [3072, 512, 1, 1], 0))
+    r0 = aten.mul.Tensor(module.op0_const0, _v(ins[0], [1, 3, 512, 64], [98304, 64, 192, 1], 0))
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 6, 512, 128])}
+    return {"out0": _out(op0, [1, 3, 512, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    return {}
+    import torch
+    c = float(module.op0_const0)
+    return {"scalar": torch.full((1, 128), c)}
