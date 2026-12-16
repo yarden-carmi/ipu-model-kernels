@@ -27,8 +27,7 @@ ic_{{b}}_{{y}}:
     MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ; BGE.S LR11 {{cr.last_ic}}.L tail_{{b}}_{{y}} ;;
     {# The residual uses the old R0, while the next channel loads into R0. #}
     MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
-    MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; INC LR11 1 ;;
-    ADD LR10 LR10 {{cr.pitch}}.H ;;
+    MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; INC LR11 1 ; ADD LR10 LR10 {{cr.pitch}}.H ;;
     LD.MULT R0 LR10 {{cr.in0}} ; B ic_{{b}}_{{y}} ;;
 tail_{{b}}_{{y}}:
     MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
