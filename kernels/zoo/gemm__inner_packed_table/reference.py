@@ -49,25 +49,38 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1214, 768], [932352, 768, 1], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [4, 64, 192], [12288, 192, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.gelu.default(_v(op0, [1, 1214, 3072], [3729408, 3072, 1], 0))
+    r0 = aten.silu.default(_v(op0, [4, 64, 384], [24576, 384, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 1214, 3072])}
+    return {"out0": _out(op1, [4, 64, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     n, k = params["n"], params["k"]
-    w = module.weight.double().reshape(n, k) if params['m'] != 1 else module.weight.double().reshape(k, n).t()
-    b = module.bias.double().reshape(n, 1) if params['bias'] else w.new_zeros(n, 1)
-    rows = torch.nn.functional.pad(torch.cat((b, w), dim=1), (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.ldexp(torch.ones_like(rows[..., :1]), exp - 5)
-    hi = (rows / step).round() * step
-    rem = rows - hi
-    digits = torch.stack((hi, rem), dim=2).reshape(-1, 128)
-    lower = -3 if params['act_out0'] in ('hardswish', 'hardsigmoid') else -15.75
-    return {"w": torch.nn.functional.pad(digits, (0, 0, 0, 1)),
-            "neg": torch.tensor([lower, -31 / 512, 1 / 256, 1 / 32])[:, None].expand(-1, 128)}
+    if hasattr(module, "op1_weight"):
+        scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
+        weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
+        bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
+    else:
+        weight = module.weight.double().reshape(n, k)
+        bias = module.bias.double().reshape(n) if params['bias'] else weight.new_zeros(n)
+    pad = (-n) % 128
+    w = torch.nn.functional.pad(weight, (0, 0, 0, pad))
+    w = w.reshape(-1, 128, k).permute(0, 2, 1).reshape(-1, 128)
+    b = torch.nn.functional.pad(bias, (0, pad)).reshape(-1, 128)
+    def split(x):
+        digits = []
+        # Round each coarse digit before encoding its residual. The binary
+        # grid fits the narrow mantissa and bounds the residual to half a step.
+        for _ in range(3):
+            _, e = torch.frexp(x.abs().amax(dim=1, keepdim=True))
+            step = torch.ldexp(torch.ones_like(x), e - 5)
+            digit = (x / step).round() * step
+            digits.append(digit)
+            x = x - digit
+        return torch.stack(digits, dim=1).reshape(-1, 128)
+    rows = torch.nn.functional.pad(split(w), (0, 0, 0, 1))
+    guard = torch.tensor([-3.96875, 3., -127/8192, 1/4096, 1/128])
+    return {"w": rows, "b": split(b), "guard": guard[:, None].expand(-1, 128)}
