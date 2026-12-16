@@ -1,62 +1,68 @@
 {% macro number(r,n) %}
  SET {{r}} CR0 ;;
- {% if n <= 255 %}
- {% if n %}INC {{r}} {{n}} ;;{% endif %}
- {% else %}
  {% for bit in range(n.bit_length()-1,-1,-1) %}
  {% if not loop.first %}ADD {{r}} {{r}} {{r}} ;;{% endif %}
- {% if (n // 2**bit) % 2 %}INC {{r}} 1 ;;{% endif %}
+ {% if (n // (2 ** bit)) % 2 %}INC {{r}} 1 ;;{% endif %}
  {% endfor %}
+{% endmacro %}
+{% set H = in0_d2 %}
+{% set W = in0_d3 %}
+{% set P = [H, 128 // W] | min %}
+{% if W == 14 %}
+{{number('LR0', 0x03020100)}}
+{{number('LR1', 0x07060504)}}
+ SET LR4 LR0 ; SET LR5 LR1 ;;
+ ADDBI LRD4 6 ;;
+ SET LR8 CR0 ; SET LR9 CR0 ; SET LR10 CR0 ;;
+ DEC LR8 1 ; DEC LR9 1 ; SET LR11 CR0 ;;
+plane_fast:
+{% macro fastgroup(count) %}
+ SET LR2 LR0 ; SET LR3 LR1 ; LD.MULT R0 LR8 {{cr.in0}} ; INC LR8 1 ;;
+ SET LR6 LR4 ; SET LR7 LR5 ;;
+ {% for j in range(count) %}
+ MULT.VE LR11 CR1 0 LR11 {{cr.full_ds}}.L {{cr.qf_in0}}.L ; ACC.RESHAPE LRD0 LRD2 0 {% if not loop.first %}; ADDBI LRD6 14 {% endif %};;
+ MULT.VE LR11 CR1 0 LR11 {{cr.full_ds}}.L {{cr.qf_in0}}.L ; ACC.RESHAPE LRD4 LRD6 2 {% if not loop.last %}; LD.MULT R0 LR8 {{cr.in0}} ; INC LR8 1 ; ADDBI LRD2 14 {% endif %};;
+ {% endfor %}
+ ACTIVATE.QUANTIZE identity {{cr.packed_full if count == P else cr.packed_last}}.L {{cr.qf_out0}}.L {{cr.out0}} LR9 ; INC LR9 1 ;;
+{% endmacro %}
+ SET LR12 CR0 ;;
+groups_fast:
+ {{fastgroup(P)}}
+ INC LR12 1 ; BLT.S LR12 {{cr.groups}} groups_fast ;;
+{% if H % P %}{{fastgroup(H % P)}}{% endif %}
+ INC LR10 1 ; BLT.S LR10 {{cr.channels}} plane_fast ;;
+ HALT ;;
+{% else %}
+{{number('LR4', 0x03020100)}}
+{{number('LR5', 0x07060504)}}
+ SET LR8 CR0 ; SET LR9 CR0 ; SET LR10 CR0 ;;
+ DEC LR9 1 ; DEC LR8 1 ; SET LR11 CR0 ;;
+plane:
+{% macro group(count) %}
+ SET LR6 LR4 ; SET LR7 LR5 ;;
+ {% for j in range(count) %}
+ SET LR0 LR4 ; SET LR1 LR5 ; SET LR2 LR6 ;;
+ SET LR3 LR7 ; LD.MULT R0 LR8 {{cr.in0}} ; INC LR8 1 ;;
+ {% for k in range((W + 7) // 8) %}
+ {% if k %}ADDBI LRD0 8 ; ADDBI LRD2 8 ;;{% endif %}
+ {% if k == (W // 8) and W % 8 %}
+ ADDBI LRD0 {{256 - (8 - W % 8)}} ; ADDBI LRD2 {{256 - (8 - W % 8)}} ;;
+ MULT.VE LR11 CR1 0 LR11 {{cr.full_ds}}.L {{cr.qf_in0}}.L ; ACC.RESHAPE LRD0 LRD2 {{8 - W % 8}} ;;
+ {% else %}
+ MULT.VE LR11 CR1 0 LR11 {{cr.full_ds}}.L {{cr.qf_in0}}.L ; ACC.RESHAPE LRD0 LRD2 0 ;;
  {% endif %}
+ {% endfor %}
+ {% if not loop.last %}ADDBI LRD6 {{W}} ;;{% endif %}
+ {% endfor %}
+ ACTIVATE.QUANTIZE identity {{cr.packed_full if count == P else cr.packed_last}}.L {{cr.qf_out0}}.L {{cr.out0}} LR9 ; INC LR9 1 ;;
 {% endmacro %}
-{% set C = (in0_d2 + 127) // 128 %}
-{% macro segment(label, start, dest, count, source) %}
-    SET LR5 LR3 ;;
-    {% if start %}{{number('LR6', start * C)}} ADD LR5 LR5 LR6 ;;{% endif %}
-    SUB LR5 LR5 {{cr.step}} ;;
-    {{number('LR7', dest)}}
-    DEC LR7 1 ;;
-    LD.MULT R0 LR5 {{cr.in0}} ; ADD LR5 LR5 {{cr.step}} ;;
-    {% if count > 1 %}
-    {{number('LR9', count - 2)}}
-{{label}}:
-    MULT.EE {{source}} CR1 0 LR0 {{cr.one}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR7 {{cr.one}}.L ; LD.MULT R0 LR5 {{cr.in0}} ; ADD LR5 LR5 {{cr.step}} ; INC LR7 1 ; DEC LR9 1 ; BNE LR9 CR0 {{label}} ;;
-    {% endif %}
-    MULT.EE {{source}} CR1 0 LR0 {{cr.one}}.L {{cr.qf_in0}}.L ; AGG.SUM.FIRST LR7 {{cr.one}}.L ; INC LR7 1 ;;
-{% endmacro %}
-{% macro group(label, cols) %}
-{% for row in range((2 * in0_d1 + 127) // 128) %}
-    {% set lo = row * 128 %}
-    {% set hi = [lo + 128, cols * in0_d1] | min %}
-    {% if lo < hi %}
-      {% set a = [hi, in0_d1] | min %}
-      {% if lo < a %}{{segment(label ~ '_a' ~ row, lo, 0, a-lo, 'LR11')}}{% endif %}
-      {% set b = [lo, in0_d1] | max %}
-      {% if b < hi %}{{segment(label ~ '_b' ~ row, b-in0_d1, b-lo, hi-b, 'LR12')}}{% endif %}
-      ACTIVATE.QUANTIZE identity {{cr.full if hi-lo == 128 else cr.tail if cols == 2 else cr.lasttail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ;;
-    {% else %}
-      ACTIVATE.QUANTIZE identity {{cr.zero}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ;;
-    {% endif %}
-{% endfor %}
-{% endmacro %}
-    {{number('LR13', in0_d0 - 1)}}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    DEC LR1 1 ; SET LR10 CR0 ;;
-batch:
-    SET LR3 LR2 ; SET LR11 CR0 ; SET LR8 CR0 ;;
-{% if in0_d2 // 2 %}
-group_loop:
-    SET LR12 LR11 ;;
-    INC LR12 1 ;;
-    {{group('g', 2)}}
-    INC LR11 2 ; INC LR8 1 ;;
-    BNE LR11 {{cr.lanes}} no_carry ;;
-    SET LR11 CR0 ; INC LR3 1 ;;
-no_carry:
-    BLT.S LR8 {{cr.groups}} group_loop ;;
+{% if H // P %}
+ SET LR12 CR0 ;;
+groups:
+ {{group(P)}}
+ INC LR12 1 ; BLT.S LR12 {{cr.groups}} groups ;;
 {% endif %}
-{% if in0_d2 % 2 %}
-    {{group('last', 1)}}
+{% if H % P %}{{group(H % P)}}{% endif %}
+ INC LR10 1 ; BLT.S LR10 {{cr.channels}} plane ;;
+ HALT ;;
 {% endif %}
-    ADD LR2 LR2 {{cr.batchstep}} ; INC LR10 1 ; BLT.S LR10 LR13 batch ;;
-    HALT ;;
