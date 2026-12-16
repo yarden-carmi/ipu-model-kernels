@@ -17,7 +17,7 @@
 {% macro products(tag, n) %}
     LD.MULT.CYCLIC LR15 {{cr.in0}} LR0 ;;
     LD.MULT R0 LR9 {{cr.weights}} ; INC LR15 1 ;;
-{% for d in range(4) %}
+{% for d in range(digits) %}
     MULT.RC.VV LR0 R0 0 LR0 {{ds}} {{iq}} ; AGG.SUM LR0 {{ds}}
     ; INC LR9 1 {% if not loop.last %}; LD.MULT R0 LR9 {{cr.weights}}{% endif %} ;;
 {% endfor %}
@@ -479,6 +479,10 @@ transpose_store_tail:
 transpose_stored:
 {% endif %}
     INC LR4 1 ;;
+{% if out0_d3 == 32 %}
+    MULT.EE LR0 CR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR4 ; INC LR4 1 ;;
+{% endif %}
     {{number('LR7', out0_d2)}}
     BLT.S LR9 LR7 transpose_row ;;
 {% endif %}
