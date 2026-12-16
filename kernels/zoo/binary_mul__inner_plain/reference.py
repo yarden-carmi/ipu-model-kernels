@@ -62,13 +62,11 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.mul.Tensor(_v(ins[0], [1, 5, 1024, 256], [1310720, 262144, 256, 1], 0), 0.125)
+    r0 = aten.mul.Tensor(_v(ins[0], [1, 512, 6], [3072, 6, 1], 0), 2.0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 5, 1024, 256])}
+    return {"out0": _out(op0, [1, 512, 6])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    if hasattr(module, "dynamic_alpha_scale"):
-        return {"scale": module.dynamic_alpha_scale.reshape(1, 1).expand(1, 128).contiguous()}
-    return {"scale": torch.full((1, 128), 0.125)}
+    return {}
