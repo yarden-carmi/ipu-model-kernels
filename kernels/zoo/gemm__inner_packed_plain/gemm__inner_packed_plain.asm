@@ -1,9 +1,9 @@
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
-    SET LR2 CR0 ; DEC LR3 1 ;;
+    SET LR2 CR0 ;;
 batch:
     SET LR4 CR0 ; SET LR5 {{cr.s0_n}} ;;
 feature:
-    SET LR6 {{cr.pitch}} ; SET LR7 LR1 ;;
+    SET LR6 {{cr.pitch}} ; SET LR7 LR1 ; SET LR10 CR0 ;;
 pixel:
     SET LR8 LR4 ; SET LR9 LR7 ;;
     LD.MULT.CYCLIC LR8 {{cr.w}} LR0 ;;
@@ -22,7 +22,20 @@ tap{{chunk}}:
     LD.MULT.CYCLIC LR2 {{cr.in1}} LR0 ;;
     INC LR2 1 ;;
     MULT.RC.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in1}}.L ; ACC.ADD ;;
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.active}}.L {{cr.qf_out0}}.L {{cr.out0}} LR3 ; INC LR3 1 ; INC LR7 1 ; DEC LR6 1 ;;
+    INC LR10 1 ;;
+    {% if (in0_d3 * 14) % 128 %}
+    {% if (in0_d3 * 14 + 127) // 128 <= 255 %}
+    SET LR11 CR0 ;;
+    INC LR11 {{(in0_d3 * 14 + 127) // 128}} ;;
+    BNE LR10 LR11 store_full ;;
+    SET LR10 CR0 ;;
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR3 ; B store_done ;;
+store_full:
+    {% endif %}
+    {% endif %}
+    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.active}}.L {{cr.qf_out0}}.L {{cr.out0}} LR3 ;;
+store_done:
+    INC LR3 1 ; INC LR7 1 ; DEC LR6 1 ;;
     BNE LR6 CR0 pixel ;;
     SET LR4 LR8 ; DEC LR5 1 ;;
     BNE LR5 CR0 feature ;;

@@ -62,10 +62,13 @@ def reference(module, *ins, _round=None, **params):
 
 def fold(module, **params):
     """Store each channel's broadcast bias followed by its K rows."""
-    n, k = params["s0_n"], params["s0_k"]
-    weight = module.op0_weight.detach().double().reshape(n, k)
-    scale = module.op1_weight.detach().double() * torch.rsqrt(module.op1_running_var.detach().double() + 1e-5)
+    # Fold the eval-mode batch norm into the conv weight and bias.
+    weight = module.op0_weight.detach().double().reshape(module.op0_weight.shape[0], -1)
+    n, k = weight.shape
+    scale = module.op1_weight.detach().double() / torch.sqrt(module.op1_running_var.detach().double() + 1e-05)
     weight = weight * scale[:, None]
     bias = module.op1_bias.detach().double() - module.op1_running_mean.detach().double() * scale
+    if not params["s0_bias"]:
+        bias = weight.new_zeros(n)
     dots = torch.nn.functional.pad(weight, (0, (-k) % 128)).reshape(n, -1, 128)
     return {"w": torch.cat((bias[:, None, None].expand(n, 1, 128), dots), dim=1).reshape(-1, 128).float()}
