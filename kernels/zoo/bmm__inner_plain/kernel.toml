@@ -37,7 +37,7 @@ mh = "m + in0_d1*65536"
 group_rows = "in1_d1*brows"
 all_group_rows = "(b//in0_d1)*group_rows"
 b_next = "base(in1)+1"
-k_config = "k + 65536*(k//128)*(1-min(1,max(k%128-1,1-k%128)))*(1-min(1,128%n))"
+k_config = "k + 65536*min(1,k//128)*min(1,k%128)*(1-min(1,128%n))"
 
 [abi]
 in0 = "CR2"
