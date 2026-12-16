@@ -7,10 +7,9 @@
 row:
     SET LR13 CR0 ;;
     INC LR13 1 ;;
-    {% for s in range(2) %}
-    SET LR7 CR0 ; SET LR10 CR0 ; SET LR9 {{ 'CR0' if s == 0 else 'CR14' }} ;;
-    {% if s == 0 %}SET LR14 LR2 ;;{% else %}ADD LR14 LR2 {{ cr.chunks }} ;;{% endif %}
-    nloop{{ s }}:
+    SET LR7 CR0 ; SET LR10 CR0 ; SET LR9 CR0 ;;
+    SET LR14 LR2 ;;
+    nloop:
     SET LR6 LR14 ;;
     {% for c in range((in0_d3 + 127) // 128) %}
     LD.MULT R0 LR6 {{ cr.in0 }} ;;
@@ -21,8 +20,7 @@ row:
     MULT.RC.VV LR8 R0 0 LR8 {{ cr.width }}.{{ 'H' if loop.last else 'L' }} {{ cr.qf_in0 }}.L ; AGG.SUM LR9 {{ cr.width }}.{{ 'H' if loop.last else 'L' }} ; INC LR7 1 ;;
     {% endfor %}
     INC LR9 1 ; INC LR10 1 ;;
-    BLT.S LR10 {{ cr.nl }} nloop{{ s }} ;;
-    {% endfor %}
+    BLT.S LR10 {{ cr.nl }} nloop ;;
     LD.MULT R0 LR13 {{ cr.guard }} ;;
     MULT.VE LR12 CR1 0 LR12 {{ cr.width }}.H {{ cr.qf_in0 }}.L ; ACC.ADD ;;
     ACTIVATE.QUANTIZE relu6 {{ cr.tail }}.L {{ cr.qf_in0 }}.L {{ cr.tmp }} LR11 ;;
@@ -31,6 +29,6 @@ row:
     LD.MULT R0 LR13 {{ cr.guard }} ;;
     MULT.VE LR12 CR1 0 LR12 {{ cr.width }}.H {{ cr.qf_in0 }}.L ; ACC.SUB ;;
     ACTIVATE.QUANTIZE generic {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
-    ADD LR2 LR14 {{ cr.chunks }} ; INC LR3 1 ;;
+    INC LR2 {{ (in0_d3 + 127) // 128 + 4 }} ; INC LR3 1 ;;
     BLT.S LR3 {{ cr.rows }} row ;;
     HALT ;;
