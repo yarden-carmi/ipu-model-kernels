@@ -1,0 +1,60 @@
+[kernel]
+op = "ordered_gt_zero_predicate"
+formats = ["e3"]
+[params.numel]
+type = "int"
+min = 1
+default = 50176
+[params.in0_d0]
+type = "int"
+min = 1
+default = 1
+[params.in0_d1]
+type = "int"
+min = 1
+default = 224
+[params.in0_d2]
+type = "int"
+min = 1
+default = 224
+[params.out0_d0]
+type = "int"
+min = 1
+default = 1
+[params.out0_d1]
+type = "int"
+min = 1
+default = 224
+[params.out0_d2]
+type = "int"
+min = 1
+default = 224
+[derived]
+inrows = "ceil(numel / 128)"
+outrows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
+groups = "in0_d0 * in0_d1 / 4"
+full = "ds(128)"
+tail = "ds(in0_d2 % 128)"
+gain = "constant(0, 254, 1, 1)"
+sixth = "constant(22, 124, 1, 1)"
+boost = "constant(0, 130, 1, 1)"
+[inputs.in0]
+shape = ["inrows", 128]
+range = [-1.0, 1.0]
+[outputs.out0]
+shape = ["outrows", 128]
+[scratch.gate]
+shape = [1, 128]
+[cases.default]
+[abi]
+in0 = "CR2"
+out0 = "CR3"
+gate = "CR4"
+full = "CR5"
+gain = "CR6"
+qf_in0 = "CR7"
+qf_out0 = "CR8"
+groups = "CR9"
+sixth = "CR10"
+tail = "CR11"
+boost = "CR12"
