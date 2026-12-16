@@ -62,7 +62,7 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 1, 256], [131072, 256, 1], 130816), module.op0_weight)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 1, 256], [65536, 256, 1], 65280), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
     r0 = aten.to.dtype(_v(op0, [1, 1, 256], [256, 256, 1], 0), torch.float32)
