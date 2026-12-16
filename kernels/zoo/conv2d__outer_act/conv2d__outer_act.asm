@@ -216,7 +216,7 @@ width_start:
     SET LR15 CR0 ;;
     {{adjust('LR11', out0_d2)}}
     {{adjust('LR12', out0_d3)}}
-    {{adjust('LR14', (out0_d3 * [out0_d2, [1, 128 // out0_d3]|max]|min + 127) // 128)}}
+    {{adjust('LR14', (out0_d3 + 127) // 128)}}
     {{adjust('LR15', cout)}}
 width_channel:
     SET LR4 CR0 ; SET LR8 LR2 ;;
@@ -257,7 +257,7 @@ width_rewind:
     INC LR4 1 ; INC LR5 1 ;;
     BGE.S LR4 LR11 width_end_group ;;
     SET LR0 CR0 ;;
-    {{adjust('LR0', [out0_d2, [1, 128 // out0_d3]|max]|min)}}
+    {{adjust('LR0', 1)}}
     BLT.S LR5 LR0 width_row ;;
 width_end_group:
     BLT.S LR9 CR0 width_pad ;;
