@@ -42,9 +42,8 @@ max = 2147483647
 default = 64
 [params.in0_d3]
 type = "int"
-min = 128
+min = 1
 max = 2147483647
-multiple_of = 128
 default = 256
 [params.out0_d0]
 type = "int"
@@ -63,9 +62,8 @@ max = 2147483647
 default = 64
 [params.out0_d3]
 type = "int"
-min = 128
+min = 1
 max = 2147483647
-multiple_of = 128
 default = 256
 
 [derived]
@@ -73,13 +71,17 @@ chunks = "ceil(in0_d3 / 128)"
 rows = "in0_d0 * in0_d1 * in0_d2 * chunks"
 last_row = "rows - 2"
 full = "ds(128)"
+groups = "in0_d0 * in0_d1 * in0_d2"
+last_group = "groups - 1"
+stream_group = "groups - 2"
+last_chunk = "chunks - 1"
+tail = "ds((in0_d3 - 1) % 128 + 1)"
+fp_base = "0x43015c00"
+fp_top = "fp_base + 8192"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
 range = [-2.0, 2.0]
-[inputs.scale]
-shape = [1, 128]
-range = [0.1, 0.1]
 [outputs.out0]
 shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
 
@@ -89,7 +91,14 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 full = "CR8"
-scale = "CR9"
+fp_base = "CR9"
+fp_top = "CR10"
+tail = "CR11"
+chunks = "CR12"
+groups = "CR13"
+last_group = "CR6"
+last_chunk = "CR7"
+stream_group = "CR15"
 last_row = "CR14"
 
 [cases.default]
