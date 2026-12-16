@@ -15,3 +15,5 @@ format = "e2"
 format = "e2"
 [format.half]
 format = "e3"
+[format.out0]
+format = "e6"
