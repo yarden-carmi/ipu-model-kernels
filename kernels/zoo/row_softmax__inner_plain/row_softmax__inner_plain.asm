@@ -247,6 +247,7 @@ gather_group:
 {{ num('LR15', chunks) }}
 {% if chunks == 1 %}
     SET LR4 LR2 ;;
+{{ num('LR10', rows * chunks) }}
 {% endif %}
 row:
     SET LR7 CR0 ;;
@@ -312,21 +313,23 @@ row:
     MULT.RC.VV LR6 R0 0 LR0 {{ ds }} {{ root }} ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.scratch_qf }}.H {{ cr.staged }} LR7 ; INC LR7 1 ;;
     LD.MULT R0 LR7 {{ cr.staged }} ;;
     MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.SUB ;;
-    MULT.VE LR0 {{ 'CR0' if n < 128 or n % 128 == 0 or in0_d2 > 1 else cr.tiny }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.zero_ds }}.H {{ cr.staged }} LR8 ; INC LR8 1{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6{% endif %}{{ step }} ;;
+    MULT.VE LR0 {{ cr.tiny }} 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.zero_ds }}.H {{ cr.staged }} LR8 ; INC LR8 1{% if not last %} ; INC LR3 1 ; LD.MULT.CYCLIC LR3 {{ cr.roots }} LR6{% endif %}{{ step }} ;;
 {% endcall %}
     SET LR2 LR4 ; SET LR3 CR0 ; SET LR1 CR0 ;;
     INC LR1 128 ;;
 {{ num('LR9', chunks) }}
     SET LR8 LR9 ;;
     SUB LR4 LR2 LR9 ;;
-{{ num('LR10', 7) }}
+{{ num('LR9', 2 * chunks) }}
+    ADD LR4 LR4 LR9 ;;
+{% if chunks > 1 %}{{ num('LR10', 7) }}{% endif %}
 {{ num('LR12', chunks) }}
 {% macro output_chunk(ds) %}
-    LD.MULT R0 LR3 {{ cr.staged }} ;;
+    LD.MULT R0 LR3 {{ cr.staged }} ; INC LR4 1 ;;
     LD.MULT R1 LR8 {{ cr.staged }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.ADD.FIRST ;;
-    MULT.VE LR1 CR1 0 LR0 {{ full }} {{ cr.zero_ds }}.H ; ACC.ADD ; LD.MULT R0 LR10 {{ cr.tmp }} ;;
-    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 ; INC LR3 1 ; INC LR8 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.scratch_qf }}.H {{ cr.staged }} LR4 ; INC LR3 1 ;;
+{% if chunks > 1 %}{{ num('LR10', rows * chunks) }}{% endif %}
+    ADD LR9 LR10 LR4 ; MULT.VE LR1 CR1 0 LR0 {{ full }} {{ cr.zero_ds }}.H ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{ ds }} {{ cr.zero_ds }}.H {{ cr.staged }} LR9 ; INC LR8 1 ;;
 {% endmacro %}
 {% if chunks > 1 and chunks <= 2 %}
 {% for i in range(chunks - 1) %}
@@ -339,9 +342,44 @@ row_output:
     DEC LR12 1 ; BNE LR12 CR1 row_output ;;
 {% endif %}
 {{ output_chunk(tail) }}
+{{ num('LR9', 2 * chunks) }}
+    SUB LR4 LR4 LR9 ;;
 {{ num('LR9', rows * chunks - 1) }}
     SET LR1 CR1 ; SET LR12 CR0 ;;
     INC LR12 5 ; BLT.S LR2 LR9 row ;;
+    SET LR2 CR0 ; SET LR7 CR0 ;;
+    DEC LR7 1 ;;
+{{ num('LR2', 2 * chunks) }}
+{{ num('LR6', out0_d0 * out0_d1) }}
+transpose_plane_new:
+{% for c in range(chunks) %}
+    SET LR1 CR0 ;;
+{{ num('LR12', [128, n - c * 128] | min) }}
+transpose_column_new_{{c}}:
+{% for g in range((out0_d2 + 127)//128) %}
+    SET LR13 LR2 ; SET LR8 CR0 ;;
+    DEC LR8 1 ;;
+{% if g %}{{ num('LR9', g * 128 * chunks) }}    ADD LR13 LR13 LR9 ;;{% endif %}
+{% if c %}{{ num('LR9', c) }}    ADD LR13 LR13 LR9 ;;{% endif %}
+{{ num('LR14', [128, out0_d2 - g * 128] | min) }}
+    LD.MULT R0 LR13 {{ cr.staged }} ;;
+{{ num('LR11', chunks) }}
+{{ num('LR15', rows * chunks) }}
+    ADD LR5 LR13 LR15 ; LD.MULT R1 LR5 {{ cr.staged }} ;;
+    SET LR5 LR1 ;;
+    INC LR5 128 ;;
+transpose_height_new_{{c}}_{{g}}:
+    MULT.EE LR1 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; AGG.SUM.FIRST LR8 {{ one }} ; ADD LR13 LR13 LR11 ; INC LR8 1 ; LD.MULT R0 LR13 {{ cr.staged }} ;;
+    ADD LR9 LR13 LR15 ; MULT.EE LR5 CR1 0 LR0 {{ full }} {{ cr.zero_ds }}.H ; AGG.SUM LR8 {{ one }} ; LD.MULT R1 LR9 {{ cr.staged }} ; DEC LR14 1 ; BNE LR14 CR1 transpose_height_new_{{c}}_{{g}} ;;
+    SET LR9 CR0 ;; 
+    INC LR9 7 ; LD.MULT R0 LR9 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.MAX ;;
+    ACTIVATE.QUANTIZE {{ act }} {{ cr.tail ~ '.H' if loop.last else full }} {{ qo }} {{ cr.out0 }} LR7 ; INC LR7 1 ;;
+{% endfor %}
+    INC LR1 1 ; DEC LR12 1 ; BNE LR12 CR1 transpose_column_new_{{c}} ;;
+{% endfor %}
+{{ num('LR9', out0_d2 * chunks) }}
+    ADD LR2 LR2 LR9 ; DEC LR6 1 ; BNE LR6 CR1 transpose_plane_new ;;
     HALT ;;
 {% if false %}
     SET LR7 CR0 ; SET LR6 CR0 ; SET LR10 CR0 ;;
