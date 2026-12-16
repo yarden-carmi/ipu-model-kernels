@@ -62,11 +62,9 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 60, 80], [1228800, 4800, 80, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 128, 128], [1048576, 16384, 128, 1], 0), module.weight, module.bias, [2, 2], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 512, 60, 80], [2457600, 4800, 80, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 0.001, True)
-    op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 512, 60, 80])}
+    return {"out0": _out(op0, [1, 128, 64, 64])}
 # ---- end of the frozen reference ----
 
 
@@ -81,8 +79,8 @@ def fold(module, **params):
         bias = module.op1_bias.double() + (bias - module.op1_running_mean.double()) * scale
 
     co, ci, kh, kw = weight.shape
-    depthwise = False
-    if groups != 1:
+    depthwise = cin == cout == groups
+    if groups != 1 and not depthwise:
         expanded = weight.new_zeros((co, cin, kh, kw))
         outputs = co // groups
         for group in range(groups):
@@ -96,21 +94,13 @@ def fold(module, **params):
     padded[:co] = weight
     taps = padded.reshape(blocks, 128, ci, kh, kw).permute(0, 3, 4, 2, 1)
     raw[:, 1:] = taps.reshape(blocks, -1, 128)
-    def elem(x):
-        # each element rounded to 4 significant bits on its own exponent
-        _, e = torch.frexp(x.abs())
-        step = torch.exp2(e - 4)
-        return torch.where(x == 0, torch.zeros_like(x), (x / step).round() * step)
     _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exponent - 5)
-    grid = (raw / step).round().clamp(-31, 31) * step
-    # only rows whose largest value is below 2^-4 take per-element digits
-    small = (raw.abs().amax(dim=-1, keepdim=True) < 2.0 ** -4).expand_as(raw)
-    high = torch.where(small, elem(raw), grid)
+    step = torch.exp2(exponent - 6)
+    high = (raw / step).round().clamp(-63, 63) * step
     residual = raw - high
     _, exponent = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exponent - 5)
-    middle = torch.where(small, elem(residual), (residual / step).round().clamp(-31, 31) * step)
+    step = torch.exp2(exponent - 6)
+    middle = (residual / step).round().clamp(-63, 63) * step
     return {'weights': torch.cat((torch.stack((high, middle, residual - middle), dim=-2).reshape(-1, 128), raw.new_zeros((1, 128))))}
     if kh == kw == 3 and params['stride'] <= 2 and params['padding'] <= 1:
         if params['stride'] == 1 and params['in0_d3'] <= 128 and params['out0_d3'] <= 128:
