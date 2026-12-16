@@ -44,30 +44,23 @@ default = 256
 
 [derived]
 K = "in0_d2 // 128"
-planes = "in0_d0"
-plane_rows = "in0_d1 * K"
-plane_pad = "ceil(out0_d1 / 16) * 16 * (out0_d2 // 128) - out0_d1 * K"
+plane_rows = "out0_d0 * out0_d1 * (out0_d2 // 128)"
+last_row = "plane_rows - 1"
 full = "ds(128)"
-zero = "ds(0)"
-pad_last = "plane_pad - 1"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * K", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0 * ceil(out0_d1 / 16) * 16 * (out0_d2 // 128)", 128]
+shape = ["plane_rows", 128]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-plane_rows = "CR6"
+last_row = "CR6"
 full = "CR8"
-planes = "CR9"
-plane_pad = "CR10"
-zero = "CR11"
-pad_last = "CR12"
 
 [cases.default]
 numel = 256
