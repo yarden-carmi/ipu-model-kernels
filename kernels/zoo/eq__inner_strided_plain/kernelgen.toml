@@ -1,0 +1,18 @@
+chain = ["ordered_eq_f32_primitive"]
+chain_in = ["in0", "in1"]
+chain_out = ["out0"]
+[layout.in0]
+# The producer fixes lanes to the stored tensor's last dimension.
+lanes = 3
+rows = [0, 1, 2]
+[view.in0]
+kind = "other"
+[layout.in1]
+lanes = 1
+rows = [0, 2]
+[view.in1]
+kind = "whole"
+[layout.out0]
+# The pool consumer fixes lanes to dimension 1.
+lanes = 1
+rows = [0, 2]
