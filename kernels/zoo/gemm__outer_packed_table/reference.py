@@ -49,30 +49,19 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.view.default(_v(ins[0], [1, 1, 768], [768, 768, 1], 0), [-1, 768])
-    r1 = aten.addmm.default(module.bias, _l(r0, 0, [1, 768], [768, 1], 0), module.weight)
-    r2 = aten.view.default(_l(r1, 0, [1, 3072], [3072, 1], 0), [1, 1, 3072])
-    op0 = _pick(r2, 0)  # step 0
-    r0 = aten.mul.Tensor(_v(op0, [1, 1, 3072], [3072, 3072, 1], 0), 0.5)
-    r1 = aten.pow.Tensor_Scalar(_v(op0, [1, 1, 3072], [3072, 3072, 1], 0), 3.0)
-    r2 = aten.mul.Tensor(_l(r1, 0, [1, 1, 3072], [3072, 3072, 1], 0), 0.044715)
-    r3 = aten.add.Tensor(_v(op0, [1, 1, 3072], [3072, 3072, 1], 0), _l(r2, 0, [1, 1, 3072], [3072, 3072, 1], 0))
-    r4 = aten.mul.Tensor(_l(r3, 0, [1, 1, 3072], [3072, 3072, 1], 0), 0.7978845608028654)
-    r5 = aten.tanh.default(_l(r4, 0, [1, 1, 3072], [3072, 3072, 1], 0))
-    r6 = aten.add.Tensor(_l(r5, 0, [1, 1, 3072], [3072, 3072, 1], 0), 1.0)
-    r7 = aten.mul.Tensor(_l(r0, 0, [1, 1, 3072], [3072, 3072, 1], 0), _l(r6, 0, [1, 1, 3072], [3072, 3072, 1], 0))
-    op1 = _pick(r7, 0)  # step 0
-    return {"out0": _out(op1, [1, 1, 3072])}
+    r0 = aten.linear.default(_v(ins[0], [1, 1214, 768], [932352, 768, 1], 0), module.weight, module.bias)
+    op0 = _pick(r0, 0)  # step 0
+    r0 = aten.gelu.default(_v(op0, [1, 1214, 3072], [3729408, 3072, 1], 0))
+    op1 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op1, [1, 1214, 3072])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     n, k = params["n"], params["k"]
-    w = module.weight.double()
-    if params['act_out0'] == 'gelu_tanh':
-        w = w.transpose(0, 1)
-    w = w.reshape(n, k)
-    b = module.bias.double().reshape(n, 1) if params["bias"] else w.new_zeros(n, 1)
+    weight = module.weight.double()
+    w = weight.reshape(k, n).t() if params['act_out0'] == 'gelu_tanh' else weight.reshape(n, k)
+    b = module.bias.double().reshape(n, 1) if params['bias'] else w.new_zeros(n, 1)
     rows = torch.nn.functional.pad(torch.cat((b, w), dim=1), (0, 0, 0, (-n) % 128))
     rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
     _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
@@ -80,6 +69,6 @@ def fold(module, **params):
     hi = (rows / step).round() * step
     rem = rows - hi
     digits = torch.stack((hi, rem), dim=2).reshape(-1, 128)
-    lower = -3 if params['act_out0'] in ('hardswish', 'hardsigmoid') else -7.875
+    lower = -3 if params['act_out0'] in ('hardswish', 'hardsigmoid') else -15.75
     return {"w": torch.nn.functional.pad(digits, (0, 0, 0, 1)),
             "neg": torch.tensor([lower, -31 / 512, 1 / 256, 1 / 32])[:, None].expand(-1, 128)}
