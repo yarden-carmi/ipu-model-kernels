@@ -62,31 +62,22 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 512, 256], [131072, 256, 1], 0), module.op0_weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1500, 512], [768000, 512, 1], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 512, 256], [131072, 256, 1], 0), _v(op0, [1, 512, 256], [131072, 256, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[1], [1, 1500, 512], [768000, 1, 1500], 0), _v(op0, [1, 1500, 512], [768000, 512, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    op1 = r_(op1, "s1")  # stored
-    r0 = aten.to.dtype(_v(op1, [1, 512, 256], [131072, 256, 1], 0), torch.float32)
-    r1 = aten.pow.Tensor_Scalar(_l(r0, 0, [1, 512, 256], [131072, 256, 1], 0), 2)
-    r2 = aten.mean.dim(_fl(_l(r1, 0, [1, 512, 256], [131072, 256, 1], 0)), [-1], True)
-    r3 = aten.add.Tensor(_l(r2, 0, [1, 512, 1], [512, 1, 1], 0), 1e-05)
-    r4 = aten.rsqrt.default(_l(r3, 0, [1, 512, 1], [512, 1, 1], 0))
-    r5 = aten.mul.Tensor(_l(r0, 0, [1, 512, 256], [131072, 256, 1], 0), _l(r4, 0, [1, 512, 1], [512, 1, 1], 0))
-    r6 = aten.mul.Tensor(module.op2_weight, _l(r5, 0, [1, 512, 256], [131072, 256, 1], 0))
-    r7 = aten.to.dtype(_l(r6, 0, [1, 512, 256], [131072, 256, 1], 0), torch.float32)
-    op2 = _pick(r7, 0)  # step 2
-    return {"out0": _out(op2, [1, 512, 256])}
+    return {"out0": _out(op1, [1, 1500, 512])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Constants the kernel reads, prepared from the operation's own parameters (kg help fold).
-
-    The gemm weight is op0_weight [256, 256]; the RMSNorm scale is op2_weight [256]. Their arrangement in rows is
-    the program's; nothing is returned until the program reads them."""
-    w = module.op0_weight.reshape(-1, 128)
-    scale = module.op2_weight.reshape(-1, 128)
-    eps = torch.full((1, 128), float(params.get("s2_eps", 1e-5)))
-    return {"weight": w, "scale": scale, "epsilon": eps}
+    """Store each channel tile's bias followed by one vector per K."""
+    weight = module.weight.detach().double()
+    n, k = weight.shape
+    tiles = (n + 127) // 128
+    bias = module.bias.detach().double() if params["s0_bias"] else weight.new_zeros(n)
+    dots = torch.nn.functional.pad(weight.t(), (0, tiles * 128 - n)).reshape(k, tiles, 128).permute(1, 0, 2)
+    bias = torch.nn.functional.pad(bias, (0, tiles * 128 - n)).reshape(tiles, 1, 128)
+    rows = torch.cat((bias, dots), dim=1).reshape(-1, 128)
+    return {"w": torch.cat((rows, rows.new_zeros(1, 128))).float()}
