@@ -121,14 +121,26 @@ tap_x:
  {% if padding %}B next_tap ;;{% endif %}
  {% else %}
  SET LR3 CR0 ; SET LR7 LR11 ; SET LR14 LR12 ;;
- input_x_address:
- BEQ LR14 CR0 input_y_address ;;
- {{step('LR3', (in0_d2 + 127) // 128)}}
- DEC LR14 1 ; B input_x_address ;;
+ {% set ns = namespace(n=(in0_d2 + 127) // 128) %}
+ {% for bit in range(12) %}
+ {% if ns.n % 2 %}ADD LR3 LR3 LR14 ;;{% endif %}
+ {% set ns.n = ns.n // 2 %}
+ {% if ns.n %}ADD LR14 LR14 LR14 ;;{% endif %}
+ {% endfor %}
  input_y_address:
  BLT.S LR7 {{cr.full}}.H input_address_done ;;
  DEC LR7 128 ; INC LR3 1 ; B input_y_address ;;
  input_address_done:
+ {% if cin <= 8 %}
+ {% for c in range(cin) %}
+ LD.MULT R0 LR3 {{cr.in0}} ;;
+ {{digit('VE LR0 LR7')}} ;;
+ {{digit('VE LR0 LR7')}} ;;
+ {{digit('VE LR0 LR7')}} ;;
+ {% if not loop.last %}{{step('LR3', in0_d3 * ((in0_d2 + 127) // 128))}}{% endif %}
+ {% endfor %}
+ B next_tap ;;
+ {% else %}
  SET LR14 {{cr.channels}}.L ;;
  input_channel:
  LD.MULT R0 LR3 {{cr.in0}} ;;
@@ -139,6 +151,7 @@ tap_x:
  BEQ LR14 CR0 next_tap ;;
  {{step('LR3', in0_d3 * ((in0_d2 + 127) // 128))}}
  B input_channel ;;
+ {% endif %}
  {% endif %}
  {% if padding %}
  {% if depthwise %}B next_tap ;;{% endif %}
