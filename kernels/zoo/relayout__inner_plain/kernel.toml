@@ -20,9 +20,8 @@ max = 65535
 default = 1
 [params.in0_d2]
 type = "int"
-min = 128
+min = 1
 max = 65535
-multiple_of = 128
 default = 256
 
 [params.out0_d0]
@@ -37,16 +36,16 @@ max = 65535
 default = 1
 [params.out0_d2]
 type = "int"
-min = 128
+min = 1
 max = 65535
-multiple_of = 128
 default = 256
 
 [derived]
-K = "in0_d2 // 128"
-plane_rows = "out0_d0 * out0_d1 * (out0_d2 // 128)"
+K = "ceil(in0_d2 / 128)"
+plane_rows = "out0_d0 * out0_d1 * ceil(out0_d2 / 128)"
 last_row = "plane_rows - 1"
 full = "ds(128)"
+tail = "ds(min(out0_d2, 128))"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * K", 128]
@@ -61,12 +60,13 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 last_row = "CR6"
 full = "CR8"
+tail = "CR7"
 
 [cases.default]
-numel = 256
+numel = 96
 in0_d0 = 1
 in0_d1 = 1
-in0_d2 = 256
+in0_d2 = 96
 out0_d0 = 1
 out0_d1 = 1
-out0_d2 = 256
+out0_d2 = 96
