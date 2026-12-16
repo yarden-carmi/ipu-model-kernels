@@ -127,7 +127,7 @@ last_block:
     BLT.S LR14 {{cr.ends}}.H pixel ;;
     INC LR4 {{stride}} ;;
     BLT.S LR4 {{cr.ends}}.L row ;;
-    B width_start ;;
+    B new_start ;;
 output_copy:
     SET LR0 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
     SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
@@ -208,6 +208,29 @@ height_channel_next:
     BLT.S LR3 LR15 height_channel ;;
     HALT ;;
     {% elif true %}
+new_start:
+    SET LR1 CR0 ; SET LR8 CR0 ; SET LR9 CR0 ;;
+    DEC LR1 1 ; SET LR6 CR0 ; SET LR7 CR0 ;;
+    {{adjust('LR6', out0_d2)}}
+    {{adjust('LR7', out0_d3)}}
+row_y:
+    SET LR2 LR8 ; SET LR5 CR0 ;;
+col_x:
+{% for b in range(ob) %}
+    LD.MULT.CYCLIC LR2 {{cr.tmp}} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{cr.gather_limits}}.H ; ACC.ADD.FIRST ; INC LR2 1 ;;
+    LD.MULT.CYCLIC LR2 {{cr.tmp}} LR0 ;;
+    INC LR2 1 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{cr.output_dims}}.H ; ACC.ADD ;;
+    ACTIVATE.QUANTIZE {{act_out0}} {{ds}} {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ;;
+{% endfor %}
+    {{adjust('LR2', (out0_d2 - 1) * 2 * ob)}}
+    INC LR5 1 ;;
+    BLT.S LR5 LR7 col_x ;;
+    {{adjust('LR8', 2 * ob)}}
+    INC LR9 1 ;;
+    BLT.S LR9 LR6 row_y ;;
+    HALT ;;
 width_start:
     SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
     SET LR6 CR0 ; SET LR4 CR0 ;;
