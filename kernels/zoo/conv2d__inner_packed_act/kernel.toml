@@ -95,16 +95,18 @@ default = 14
 [derived]
 ip = "ceil(in0_d3 / 128)"
 op = "ceil(cout / 128)"
-ciend = "4 + 4 * kw * kh * cin"
-full = "halves(ds(128), ds((cout - 1) % 128 + 1))"
+depth = "0"
+wd = "4 - 2 * depth"
+ciend = "wd * (1 + kw * kh * (depth + (1 - depth) * cin))"
+full = "halves(ds(128), ds(((((out0_d2 - 1) % 9 + 1) * out0_d3 - 1) % 128) + 1))"
 bounds = "halves(in0_d3, in0_d2)"
 ends = "halves(out0_d3 * stride - padding, out0_d2 * stride)"
 pitch = "halves(ceil(2 * in0_d3 / 128), ceil(in0_d2 / 2) * ceil(2 * in0_d3 / 128))"
-tapstep = "halves(4 * cin, 4 * cin * kh)"
+tapstep = "halves(wd * (depth + (1 - depth) * cin), wd * (depth + (1 - depth) * cin) * kh)"
 last_ic = "halves(cin - 1, ds(1))"
-last_weight = "halves(op * ciend - 1, ds((cout * out0_d2 - 1) % 128 + 1))"
-gather_limits = "halves(ds((out0_d2 * out0_d3 - 1) % 128 + 1), qf(0, 4 + 2 * (stride - 1), 8))"
-output_dims = "halves(qf_out0, qf(1, 4, 8))"
+last_weight = "halves((op * ciend - 1) % 65536, ds((9 * out0_d3 - 1) % 128 + 1))"
+gather_limits = "halves(ds(0), qf(0, 4 - 2 * depth + max(0, min(1, out0_d3 - 128)), 8))"
+output_dims = "halves(qf_out0, qf(1, 4 - 2 * depth, 8))"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / 2)", "ceil(2 * in0_d3 / 128)", 128]
@@ -113,9 +115,9 @@ range = [-1, 1]
 shape = ["op", "ciend", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d3", "ceil(out0_d2 * out0_d1 / 128)", 128]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128)", 128]
 [scratch.tmp]
-shape = ["out0_d2", "out0_d3", "op", "stride", 128]
+shape = ["out0_d2", "out0_d3", "op", 2, 128]
 [abi]
 in0 = "CR2"
 weights = "CR3"

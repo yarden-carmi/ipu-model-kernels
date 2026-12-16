@@ -8,14 +8,6 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
-    n = 1
-    for d in shape:
-        n *= int(d)
-    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
-    if top >= t.numel() and n == t.numel():
-        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
-        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
-        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -36,11 +28,6 @@ def _p(t, shape):
     for d in shape:
         n *= int(d)
     return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
-
-
-def _fl(t):
-    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
-    return t if t.is_floating_point() else t.float()
 
 
 def _pick(res, k):
@@ -66,11 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 72, 56, 56], [225792, 3136, 56, 1], 0), module.op0_weight, None, [2, 2], [1, 1], [1, 1], 72)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 256, 28, 28], [200704, 784, 28, 1], 0))
+    r0 = aten.batch_norm.default(_v(op0, [1, 72, 28, 28], [56448, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 256, 28, 28])}
+    r0 = aten.relu_.default(_v(op1, [1, 72, 28, 28], [56448, 784, 28, 1], 0))
+    op2 = _pick(r0, 0)  # step 0
+    return {"out0": _out(op2, [1, 72, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -91,27 +80,32 @@ def fold(module, **params):
         if params["bias"] and conv_bias is not None:
             bias = bias + conv_bias.double() * scale
         weight = weight * scale[:, None, None, None]
-    cout, ni, kh, kw = weight.shape
     groups = params['groups']
     cin = params['cin']
-    taps = weight.new_zeros((kw, kh, cin, cout), dtype=torch.double)
-    outputs = cout // groups
-    for group in range(groups):
-        channels = slice(group * outputs, (group + 1) * outputs)
-        taps[:, :, group * ni:(group + 1) * ni, channels] = weight[channels].permute(3, 2, 1, 0)
+    # the call may be a piece of the operation: its own cout and cin/groups
+    weight = weight[-params['cout']:, :cin // groups]
+    bias = bias[-params['cout']:]
+    cout, ni, kh, kw = weight.shape
+    if False:
+        taps = weight[:, 0].permute(2, 1, 0).double()
+    else:
+        taps = weight.new_zeros((kw, kh, cin, cout), dtype=torch.double)
+        outputs = cout // groups
+        for group in range(groups):
+            channels = slice(group * outputs, (group + 1) * outputs)
+            taps[:, :, group * ni:(group + 1) * ni, channels] = weight[channels].permute(3, 2, 1, 0)
     rows = torch.cat((bias.double().reshape(1, cout), taps.reshape(-1, cout)))
     rows = torch.nn.functional.pad(rows, (0, (-cout) % 128))
     rows = rows.reshape(rows.shape[0], -1, 128).transpose(0, 1)
-    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 4)
-    high = (rows / step).round().clamp(-15, 15) * step
-    residual = rows - high
-    _, exp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 4)
-    middle = (residual / step).round().clamp(-15, 15) * step
-    residual = residual - middle
-    _, exp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 4)
-    low = (residual / step).round().clamp(-15, 15) * step
-    weights = torch.stack((high, middle, low, residual - low), dim=2).reshape(rows.shape[0], -1, 128)
+    residual = rows
+    digits = []
+    for _ in range(3):
+        _, exp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
+        bits = 4
+        step = torch.exp2(exp.double() - bits)
+        digit = (residual / step).round().clamp(-(2 ** bits - 1), 2 ** bits - 1) * step
+        digits.append(digit)
+        residual = residual - digit
+    digits.append(residual)
+    weights = torch.stack(digits, dim=2).reshape(rows.shape[0], -1, 128)
     return {'weights': weights}
