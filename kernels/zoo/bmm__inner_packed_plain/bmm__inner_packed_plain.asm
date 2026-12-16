@@ -8,13 +8,6 @@ batch:
     LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR10 ;;
     {% endif %}
 tile:
-    {% if k == 128 and n % 128 == 0 %}
-    SET LR6 CR0 ; LD.MULT R0 LR5 {{ cr.in1 }} ;;
-    DEC LR6 1 ;;
-fastcolumn:
-    MULT.RC.VV LR10 R0 0 LR10 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.full }}.L ; LD.MULT R0 LR5 {{ cr.in1 }} ; INC LR6 1 ; INC LR5 1 ; BLT.S LR6 LR12 fastcolumn ;;
-    MULT.RC.VV LR10 R0 0 LR10 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.full }}.L ; INC LR6 1 ; INC LR5 1 ;;
-    {% else %}
     SET LR6 CR0 ;;
 column:
     SET LR7 LR0 ; SET LR8 LR5 ; SET LR9 CR0 ;;
@@ -27,7 +20,10 @@ kloop:
 lastk:
     MULT.RC.VV LR9 R0 0 LR10 {{ cr.ktail }}.L {{ cr.qf_in0 }}.L ; AGG.SUM.FIRST LR6 {{ cr.ktail }}.L ; INC LR5 1 ;;
     INC LR6 1 ; BLT.S LR6 LR11 column ;;
-    {% endif %}
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; SET LR9 CR0 ;;
+    LD.MULT R0 LR3 {{ cr.out0 }} ;;
+    LD.MULT.CYCLIC LR9 {{ cr.scl }} LR9 ;;
+    MULT.RC.VV LR9 R0 0 LR9 {{ cr.full }}.L {{ cr.qf_out0 }}.L ; ACC.ADD.FIRST ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ;;
     INC LR3 1 ; INC LR4 1 ; BLT.S LR4 {{ cr.tiles }} tile ;;
     ADD LR0 LR0 {{ cr.batcharows }} ; ADD LR1 LR1 {{ cr.batchbrows }} ; INC LR2 1 ; BLT.S LR2 {{ cr.totalbatch }} batch ;;
