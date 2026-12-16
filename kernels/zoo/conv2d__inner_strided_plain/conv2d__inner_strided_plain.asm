@@ -121,15 +121,16 @@ tap_x:
  {% if padding %}B next_tap ;;{% endif %}
  {% else %}
  SET LR3 LR10 ; SET LR7 CR0 ; SET LR14 {{cr.channels}}.L ;;
-load_channel_row:
+input_channel:
  LD.MULT R0 LR3 {{cr.in0}} ;;
 channel:
  {{digit('VE LR0 LR7')}} ;;
  {{digit('VE LR0 LR7')}} ;;
- {{digit('VE LR0 LR7')}} ; INC LR7 1 ; DEC LR14 1 ;;
+ {{digit('VE LR0 LR7')}} ; DEC LR14 1 ;;
  BEQ LR14 CR0 next_tap ;;
+ INC LR7 1 ;;
  BLT.S LR7 {{cr.full}}.H channel ;;
- SET LR7 CR0 ; INC LR3 1 ; B load_channel_row ;;
+ SET LR7 CR0 ; INC LR3 1 ; B input_channel ;;
  {% endif %}
  {% if padding %}
  {% if depthwise %}B next_tap ;;{% endif %}
@@ -143,13 +144,7 @@ next_tap:
  {% if kh > 1 %}BLT.S LR9 {{cr.taps}}.H tap_y ;;{% endif %}
  {% endif %}
  {% if unroll and padding %}store_block:{% endif %}
- {% if cout > 128 and cout % 128 %}
- BEQ LR1 {{cr.weights_end}} last ;;
- ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ; B stored ;;
-last:
- {% endif %}
- ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
- {% if cout > 128 and cout % 128 %}stored:{% endif %}
+ ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
  INC LR2 1 {% if depthwise %}; INC LR8 1{% endif %} ; BLT.S LR1 {{cr.weights_end}} block ;;
  ADD LR15 LR15 {{cr.row_steps}}.H ; INC LR4 {{stride}} ;;
  BLT.S LR4 {{cr.limits}}.L pixel ;;
@@ -162,3 +157,45 @@ last:
  {% endif %}
  BLT.S LR5 {{cr.limits}}.H pixel ;;
  HALT ;;
+ {% if false %}
+ {# Transpose pixel/channel rows into the requested packed output layout. #}
+ SET LR2 CR0 ; SET LR9 CR0 ; SET LR10 CR0 ;;
+ {{step('LR9', out0_d2)}}
+transpose_y:
+ SET LR12 CR0 ; SET LR11 CR0 ; SET LR4 CR0 ;;
+ SET LR13 CR0 ;;
+ {{step('LR12', cout)}}
+ INC LR13 128 ;;
+transpose_group:
+ SET LR8 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+ MULT.EE LR0 CR0 0 LR0 {{full}} {{cr.qf_out0}}.L ; ACC.ADD.FIRST ; INC LR8 64 ; INC LR6 128 ;;
+transpose_channel:
+ ADD LR3 LR10 LR11 ; SET LR7 CR0 ;;
+ {{step('LR7', out0_d3)}}
+transpose_x:
+ LD.MULT R0 LR3 {{cr.temp}} ;;
+ MULT.EE LR4 CR1 0 LR0 {{full}} {{cr.qf_out0}}.L ; AGG.SUM.FIRST LR5 {{cr.full}}.H ; DEC LR6 1 ;;
+ INC LR5 1 ;;
+ {{step('LR3', (cout+127)//128)}}
+ DEC LR7 1 ; BNE LR6 CR0 no_flush ;;
+ ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ; SET LR5 CR0 ; INC LR6 128 ;;
+ MULT.EE LR0 CR0 0 LR0 {{full}} {{cr.qf_out0}}.L ; ACC.ADD.FIRST ; INC LR2 1 ;;
+no_flush:
+ BNE LR7 CR0 transpose_x ;;
+ INC LR4 1 ; DEC LR13 1 ; DEC LR8 1 ;;
+ BNE LR13 CR0 no_block ;;
+ SET LR4 CR0 ; INC LR11 1 ; INC LR13 128 ;;
+no_block:
+ DEC LR12 1 ; BEQ LR12 CR0 end_group ;;
+ BNE LR8 CR0 transpose_channel ;;
+end_group:
+ BEQ LR5 CR0 group_flushed ;;
+ ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
+ INC LR2 1 ;;
+group_flushed:
+ BNE LR12 CR0 transpose_group ;;
+ {{step('LR10', out0_d3 * ((cout+127)//128))}}
+ DEC LR9 1 ;;
+ BNE LR9 CR0 transpose_y ;;
+ HALT ;;
+ {% endif %}

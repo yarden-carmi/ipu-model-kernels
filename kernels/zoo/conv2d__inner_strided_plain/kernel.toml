@@ -111,12 +111,14 @@ range = [-2, 2]
 shape = ["1 + weights_end", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * out0_d3 * ob", 128]
+shape = ["out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)", 128]
+[scratch.temp]
+shape = ["out0_d2 * out0_d3 * ceil(cout / 128)", 128]
 
 [abi]
 in0 = "CR2"
 weights = "CR3"
-out0 = "CR4"
+temp = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
 bounds = "CR7"
@@ -126,7 +128,7 @@ limits = "CR11"
 wrap = "CR12"
 channels = "CR13"
 weights_end = "CR8"
-tail = "CR14"
+out0 = "CR14"
 full = "CR15"
 
 [golden]
