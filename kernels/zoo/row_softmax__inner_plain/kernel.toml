@@ -57,7 +57,7 @@ tiny = "constant(0, 90, 1, 0)"
 full = "ds(128) + ds(1) * 65536"
 tail = "ds(n - (chunks - 1) * 128) + ds(n - (chunks - 1) * 128) * 65536"
 scratch_qf = "56 + 88 * 65536"
-zero_ds = "ds(0) + 344 * 65536"
+zero_ds = "ds(out0_d2 - (ceil(out0_d2 / 128) - 1) * 128) + 344 * 65536"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
