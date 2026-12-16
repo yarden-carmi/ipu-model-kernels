@@ -1,6 +1,6 @@
 [kernel]
 op = "gemm_binary_add"
-formats = ["e2"]
+formats = ["e3"]
 
 [params.s0_bias]
 type = "bool"
@@ -47,12 +47,12 @@ default = 4
 type = "int"
 min = 1
 max = 8160
-default = 64
+default = 12
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 1214
+default = 512
 [params.in0_d3]
 type = "int"
 min = 2
@@ -124,7 +124,7 @@ tail = "CR10"
 tiles = "CR11"
 rows = "CR12"
 heads = "CR13"
-stride = "CR14"
+minusone = "CR14"
 last_lane = "CR15"
 
 [cases.default]
