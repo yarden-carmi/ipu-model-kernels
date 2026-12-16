@@ -30,7 +30,7 @@
     LD.LUT {{i}} {{cr.lut}} LR5 {% if i %}; INC LR5 1{% endif %} ;;
     {% endfor %}
     SET LR10 CR0 ;;
-    {{number('LR3', (in0_d2 + 127) // 128)}}
+    {{number('LR3', irow)}}
     {{number('LR4', in0_d0)}}
 batch:
     SET LR14 LR10 ;;
