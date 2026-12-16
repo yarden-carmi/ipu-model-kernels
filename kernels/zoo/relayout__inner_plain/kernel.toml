@@ -6,7 +6,8 @@ formats = ["e6", "e2"]
 type = "int"
 min = 1
 max = 2147483647
-default = 50176
+default = 256
+
 [params.in0_d0]
 type = "int"
 min = 1
@@ -16,17 +17,14 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 16
+default = 1
 [params.in0_d2]
 type = "int"
-min = 1
+min = 128
 max = 65535
-default = 56
-[params.in0_d3]
-type = "int"
-min = 8
-max = 128
-default = 56
+multiple_of = 128
+default = 256
+
 [params.out0_d0]
 type = "int"
 min = 1
@@ -36,51 +34,46 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 16
+default = 1
 [params.out0_d2]
 type = "int"
-min = 1
+min = 128
 max = 65535
-default = 56
-[params.out0_d3]
-type = "int"
-min = 8
-max = 128
-default = 56
+multiple_of = 128
+default = 256
 
 [derived]
-plane_step = "in0_d2 * ceil(in0_d3 / 128)"
-batch_step = "in0_d1 * in0_d2 * ceil(in0_d3 / 128)"
-row_step = "ceil(in0_d3 / 128)"
-channels = "in0_d0 * in0_d1 - 1"
-height = "in0_d2"
-batches = "in0_d0"
-blocks = "in0_d3 // 128"
-groups = "in0_d2 // min(in0_d2, 128 // in0_d3) - 1"
-full_ds = "ds(128)"
-tail = "ds((in0_d3 - 1) % 128 + 1)"
-packed_full = "ds(min(in0_d2, 128 // in0_d3) * in0_d3)"
-packed_last = "ds((in0_d2 % min(in0_d2, 128 // in0_d3)) * in0_d3)"
+K = "in0_d2 // 128"
+planes = "in0_d0"
+plane_rows = "in0_d1 * K"
+plane_pad = "ceil(out0_d1 / 16) * 16 * (out0_d2 // 128) - out0_d1 * K"
+full = "ds(128)"
+zero = "ds(0)"
+pad_last = "plane_pad - 1"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d2", "ceil(in0_d3 / 128) * 128"]
+shape = ["in0_d0 * in0_d1 * K", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / min(out0_d2, max(1, 128 // out0_d3)))", "128"]
+shape = ["out0_d0 * ceil(out0_d1 / 16) * 16 * (out0_d2 // 128)", 128]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-full_ds = "CR7"
-tail = "CR8"
-channels = "CR12"
-height = "CR13"
-batches = "CR14"
-blocks = "CR15"
-groups = "CR6"
-packed_full = "CR9"
-packed_last = "CR10"
+plane_rows = "CR6"
+full = "CR8"
+planes = "CR9"
+plane_pad = "CR10"
+zero = "CR11"
+pad_last = "CR12"
 
 [cases.default]
+numel = 256
+in0_d0 = 1
+in0_d1 = 1
+in0_d2 = 256
+out0_d0 = 1
+out0_d1 = 1
+out0_d2 = 256
