@@ -420,9 +420,11 @@ next_output_row:
 {% if stride == 2 %}ADD LR4 LR4 {{cr.pitch}}.L ;;{% endif %}
     BLT.S LR5 {{cr.output_dims}}.L row ;;
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
+    INC LR4 255 ;;
+    INC LR4 1 ;;
     SET LR8 CR0 ;;
 transpose_channel:
-{% if out0_d3 == 14 %}
+{% if false %}
     SET LR6 LR3 ;;
 {% if out0_d2 // 14 %}
     {{number('LR14', out0_d2 // 14)}}
@@ -439,7 +441,7 @@ linear_group_loop:
 transpose_row:
     MULT.EE LR0 CR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; SET LR5 CR0 ;;
     DEC LR5 1 ;;
-{% set op = 9 if out0_d3 == 14 else 1 %}
+{% set op = 1 %}
 {% for slot in range(op) %}
     {{number('LR7', out0_d2)}}
     BGE.S LR9 LR7 transpose_store ; SET LR6 LR12 ;;
@@ -464,24 +466,18 @@ transpose_y_{{slot}}:
     ADD LR12 LR12 LR7 ;;
 {% endfor %}
 transpose_store:
-    SET LR13 LR12 ;;
-    {{activate('transpose', ds)}}
-    SET LR12 LR13 ;;
-{% if out0_d2 % op %}
-    {{number('LR7', out0_d2)}}
-    BEQ LR9 LR7 transpose_store_tail ;;
-{% endif %}
-    ACTIVATE.QUANTIZE identity {{cr.tapstep}}.H {{oq}} {{cr.out0}} LR4 ;;
-{% if out0_d2 % op %}
-    B transpose_stored ;;
-transpose_store_tail:
-    ACTIVATE.QUANTIZE identity {{cr.one_ds}}.H {{oq}} {{cr.out0}} LR4 ;;
-transpose_stored:
-{% endif %}
+{% for d in range(stage_digits) %}
+    ACTIVATE.QUANTIZE identity {{cr.tapstep}}.H {{iq}} {{cr.samples}} LR4 ;;
+{% if not loop.last %}
+    LD.MULT R0 LR4 {{cr.samples}} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ds}} {{iq}} ; ACC.SUB ; INC LR4 1 ;;
+{% else %}
     INC LR4 1 ;;
+{% endif %}
+{% endfor %}
 {% if out0_d3 == 32 %}
     MULT.EE LR0 CR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ;;
-    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR4 ; INC LR4 1 ;;
+    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.samples}} LR4 ; INC LR4 1 ;;
 {% endif %}
     {{number('LR7', out0_d2)}}
     BLT.S LR9 LR7 transpose_row ;;
@@ -497,6 +493,74 @@ transpose_same_block:
 {% endif %}
     {{number('LR7', cout)}}
     BLT.S LR8 LR7 transpose_channel ;;
+{% if true %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR4 CR0 ;;
+pack_x:
+    SET LR1 CR0 ;;
+pack_y:
+    SET LR2 CR0 ; SET LR10 LR1 ; SET LR11 CR0 ;;
+    {{number('LR14', (4 * cout + 127) // 128)}}
+pack_row:
+    SET LR5 CR0 ; SET LR9 CR0 ;;
+    LD.MULT R0 LR9 {{cr.weights}} ; DEC LR5 1 ;;
+    MULT.EE LR9 CR0 0 LR9 {{ds}} {{iq}} ; ACC.ADD.FIRST ;;
+pack_element:
+    {{number('LR7', 4 * cout)}}
+    BGE.S LR11 LR7 pack_zero ;;
+    {{number('LR7', out0_d2)}}
+    BGE.S LR10 LR7 pack_zero ;;
+    ADD LR3 LR10 LR10 ;;
+    ADD LR3 LR3 LR3 ;;
+    ADD LR3 LR3 LR3 ;;
+    SUB LR3 LR3 LR10 ;;
+    INC LR3 255 ;;
+    INC LR3 1 ;;
+    SET LR6 LR2 ;;
+    {{number('LR7', stage_digits * out0_d2)}}
+    BEQ LR6 CR0 pack_address_done ;;
+pack_address:
+    ADD LR3 LR3 LR7 ; DEC LR6 1 ; BNE LR6 CR1 pack_address ;;
+pack_address_done:
+    LD.MULT R0 LR3 {{cr.samples}} ; SET LR6 CR0 ; INC LR5 1 ;;
+{% for d in range(stage_digits) %}
+    MULT.EE LR0 CR1 0 LR6 {{ds}} {{iq}} ; AGG.SUM{{'.FIRST' if loop.first else ''}} LR5 {{cr.one_ds}}.L {% if not loop.last %}; INC LR3 1 ; LD.MULT R0 LR3 {{cr.samples}}{% else %}; B pack_advance{% endif %} ;;
+{% endfor %}
+pack_zero:
+    INC LR5 1 ;;
+pack_advance:
+    INC LR2 1 ; INC LR9 1 ; INC LR11 1 ;;
+    {{number('LR7', cout)}}
+    BLT.S LR2 LR7 pack_same_y ;;
+    SET LR2 CR0 ; INC LR10 1 ;;
+pack_same_y:
+    {{number('LR7', 128)}}
+    BLT.S LR9 LR7 pack_element ;;
+{% if out0_d3 == 14 and out0_d2 % 4 and ((out0_d2 % 4) * cout + 127) // 128 < (4 * cout + 127) // 128 %}
+    {{number('LR7', out0_d2 - out0_d2 % 4)}}
+    BNE LR1 LR7 pack_nonempty ;;
+    {{number('LR7', (4 * cout + 127) // 128 - ((out0_d2 % 4) * cout + 127) // 128)}}
+    BLT.S LR7 LR14 pack_nonempty ;;
+    ACTIVATE.QUANTIZE identity {{cr.window_end}}.H {{oq}} {{cr.out0}} LR4 ; DEC LR14 1 ;;
+    B pack_written ;;
+pack_nonempty:
+{% endif %}
+    SET LR15 LR10 ; SET LR13 LR11 ; SET LR6 LR0 ;;
+    SET LR0 CR0 ;;
+    {{activate('packed', ds)}}
+    SET LR10 LR15 ; SET LR11 LR13 ; SET LR0 LR6 ;;
+    ACTIVATE.QUANTIZE identity {{ds}} {{oq}} {{cr.out0}} LR4 ; DEC LR14 1 ;;
+{% if out0_d3 == 14 and out0_d2 % 4 and ((out0_d2 % 4) * cout + 127) // 128 < (4 * cout + 127) // 128 %}
+pack_written:
+{% endif %}
+    INC LR4 1 ;;
+    BNE LR14 CR0 pack_row ;;
+    INC LR1 4 ;;
+    {{number('LR7', out0_d2)}}
+    BLT.S LR1 LR7 pack_y ;;
+    INC LR0 1 ;;
+    {{number('LR7', out0_d3)}}
+    BLT.S LR0 LR7 pack_x ;;
+{% endif %}
     HALT ;;
 {% if false %}
     # Gather preactivations into channel-local spatial rows before the LUT.
