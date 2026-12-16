@@ -62,19 +62,19 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1, 576], [576, 576, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1, 256], [256, 256, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.mul.Tensor(_v(ins[1], [1, 1, 1536], [1536, 1536, 1], 0), _v(op0, [1, 1, 1536], [1536, 1536, 1], 0))
+    r0 = aten.mul.Tensor(_v(ins[1], [1, 1, 560], [560, 560, 1], 0), _v(op0, [1, 1, 560], [560, 560, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 1, 1536])}
+    return {"out0": _out(op1, [1, 1, 560])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """weight [1536, 576] -> rows of 128: row (b, k) holds W[b*128 + lane, k] over lanes, k padded to 640."""
-    w = module.weight.float().t()  # [576, 1536]
-    w = torch.cat([w, torch.zeros(64, 1536)], dim=0)  # [640, 1536]
-    w = w.reshape(640, 12, 128).permute(1, 0, 2).reshape(12 * 640, 128)
+    """weight [560, 256] -> rows of 128: row (b, k) holds W[b*128 + lane, k] over lanes, n padded to 640."""
+    w = module.weight.float().t()  # [256, 560]
+    w = torch.cat([w, torch.zeros(256, 80)], dim=1)  # [256, 640]
+    w = w.reshape(256, 5, 128).permute(1, 0, 2).reshape(5 * 256, 128)
     w = torch.cat([w, torch.zeros(1, 128)], dim=0).contiguous()  # one spare zero row for the last prefetch
     return {"weight": w}

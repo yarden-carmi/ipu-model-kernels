@@ -1,6 +1,6 @@
 [kernel]
-op = "linear (576 -> 1536) then elementwise mul with in1"
-formats = ["e4"]
+op = "linear (256 -> 560) then elementwise mul with in1"
+formats = ["e2"]
 
 [params.s0_bias]
 type = "bool"
@@ -8,15 +8,15 @@ default = false
 
 [params.s0_k]
 type = "int"
-min = 576
-max = 576
-default = 576
+min = 256
+max = 256
+default = 256
 
 [params.s0_n]
 type = "int"
-min = 1536
-max = 1536
-default = 1536
+min = 560
+max = 560
+default = 560
 
 [params.s0_m]
 type = "int"
@@ -35,9 +35,9 @@ default = 0
 
 [params.s1_numel]
 type = "int"
-min = 1536
-max = 1536
-default = 1536
+min = 560
+max = 560
+default = 560
 
 [params.s1_op]
 type = "str"
@@ -46,30 +46,37 @@ default = "mul"
 
 [params.in0_d2]
 type = "int"
-min = 576
-max = 576
-default = 576
+min = 256
+max = 256
+default = 256
+
+[params.in1_d2]
+type = "int"
+min = 560
+max = 560
+default = 560
 
 [inputs.in0]
-shape = [1, 1, 576]
+shape = [1, 1, 256]
 range = [-1, 1]
 
 [inputs.in1]
-shape = [1, 1, 1536]
+shape = [1, 1, 560]
 range = [-1, 1]
 
 [inputs.weight]
-shape = [7681, 128]
+shape = [1281, 128]
 
 [outputs.out0]
-shape = [1, 1, 1536]
+shape = [1, 1, 560]
 
 [scratch.acc]
-shape = [12, 128]
+shape = [5, 128]
 
 [derived]
 full = "ds(128)"
 last = "126"
+tail = "ds(48)"
 
 [abi]
 in0 = "CR2"
@@ -83,5 +90,6 @@ qf_in0 = "CR14"
 qf_in1 = "CR11"
 qf_out0 = "CR13"
 qf_acc = "CR12"
+tail = "CR8"
 
 [cases.default]
