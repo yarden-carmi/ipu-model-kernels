@@ -3,8 +3,8 @@ chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 
 [layout.in0]
-lanes = 3
-rows = [0, 1, 2]
+lanes = 2
+rows = [0, 1]
 [view.in0]
 kind = "whole"
 
@@ -12,9 +12,8 @@ kind = "whole"
 lanes = 3
 rows = [0, 1, 2]
 [view.in1]
-kind = "whole"
+kind = "other"
 
 [layout.out0]
-lanes = 3
-rows = [0, 1, 2]
-pad = "640 - out0_d3"
+lanes = 1
+rows = [0, 2]
