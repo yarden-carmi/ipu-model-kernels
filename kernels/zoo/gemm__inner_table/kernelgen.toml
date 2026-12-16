@@ -7,7 +7,7 @@ lanes = 2
 rows = [0, 1]
 
 [view.in0]
-kind = "whole"
+dim = 2
 
 [layout.out0]
 lanes = 2
@@ -15,4 +15,4 @@ rows = [0, 1]
 
 [lut.out0]
 range_mode = 2
-range_exp = 4
+range_exp = 3
