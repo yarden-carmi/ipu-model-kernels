@@ -1,3 +1,24 @@
+{% if out0_d3 == 128 %}
+    {# out row (h, t) = [-x[64:128], x[0:64]] of input row t*nin + h; out row index h*ntok + t #}
+    SET LR11 CR0 ; SET LR1 CR0 ;;
+    SET LR2 CR0 ; SET LR5 CR0 ;;
+    INC LR2 1 ; SET LR8 CR0 ;;
+    INC LR8 128 ; SET LR9 CR0 ;;
+    INC LR9 128 ; SET LR10 CR0 ;;
+    INC LR9 128 ;;
+    INC LR10 192 ; SET LR7 CR8 ;;
+    LD.MULT R0 LR11 {{ cr.sgn }} ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR8 ;;
+    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR9 ;;
+outer:
+    ADD LR4 LR5 CR0 ; SET LR6 CR15 ;;
+row:
+    MULT.RC.VV LR10 R0 0 LR11 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR8 ; ADD LR3 LR4 CR0 ; INC LR1 1 ; DEC LR6 1 ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR9 ; INC LR2 1 ; ADD LR4 LR4 CR8 ; BNE LR6 CR0 row ;;
+    INC LR5 1 ; DEC LR7 1 ;;
+    BNE LR7 CR0 outer ;;
+    HALT ;;
+{% else %}
     SET LR9 CR0 ; SET LR10 CR0 ;;
     SET LR1 CR0 ; SET LR5 CR0 ;;
     INC LR1 128 ; SET LR4 CR0 ;;
@@ -24,3 +45,4 @@ t_loop:
     ADD LR10 LR10 CR8 ; DEC LR11 1 ;;
     BNE LR11 CR0 pair_loop ;;
     HALT ;;
+{% endif %}
