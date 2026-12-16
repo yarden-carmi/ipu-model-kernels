@@ -25,7 +25,7 @@ range = [-1, 1]
 shape = ["in1_d0", "in1_d2", "ceil(in1_d1/128)*128"]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2*out0_d3/128)*128"]
+shape = ["out0_d0", "out0_d3", "out0_d1", "ceil(out0_d2/128)*128"]
 [scratch.tmp]
 shape = ["b*m*ceil(n/128)", 128]
 
@@ -37,11 +37,11 @@ features = "out0_d1*k"
 agap = "min(1,in0_d0-1)*in0_d1*arows-features//128"
 bgap = "(min(1,in1_d0-1)*in1_d2-features)*tiles"
 wide = "min(1,max(0,n-128))"
-lastvalid = "(n*m-1)%128+1"
+lastvalid = "(m-1)%128+1"
 dsfull = "ds(128) + ds((n-1)%128+1)*65536"
 one = "ds(1) + ds(lastvalid)*65536"
 bn = "b + n*65536"
-phead = "pack + out0_d1*65536"
+phead = "m*tiles + out0_d1*65536"
 k128 = "k + 128*65536"
 
 [abi]
