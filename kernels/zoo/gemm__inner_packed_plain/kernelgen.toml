@@ -10,8 +10,9 @@ pack = "min(d2, 128 // d3)"
 kind = "whole"
 
 [layout.in1]
-lanes = 1
-rows = [0, 2, 3]
+lanes = 3
+rows = [0, 1, 2]
+pack = "d2"
 [view.in1]
 kind = "whole"
 

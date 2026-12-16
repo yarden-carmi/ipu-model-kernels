@@ -49,29 +49,29 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.conv2d.default(_v(ins[0], [1, 576, 7, 7], [28224, 49, 7, 1], 0), module.op0_weight)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 256, 64, 64], [1048576, 4096, 64, 1], 0), module.op0_weight)
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 96, 7, 7], [4704, 49, 7, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 64, 64, 64], [262144, 4096, 64, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
     op1 = r_(op1, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op1, [1, 96, 7, 7], [4704, 49, 7, 1], 0), _v(ins[1], [1, 96, 7, 7], [4704, 49, 7, 1], 0))
+    r0 = aten.add.Tensor(_v(op1, [1, 64, 64, 64], [262144, 4096, 64, 1], 0), _v(ins[1], [1, 64, 64, 64], [262144, 4096, 64, 1], 0))
     op2 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op2, [1, 96, 7, 7])}
+    return {"out0": _out(op2, [1, 64, 64, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
+    """Store each channel's broadcast bias followed by its K rows."""
     n, k = params['s0_n'], params['s0_k']
     scale = module.op1_weight.double() * torch.rsqrt(module.op1_running_var.double() + 1e-5)
     weight = module.op0_weight.double().reshape(n, k) * scale[:, None]
     bias = module.op1_bias.double() - module.op1_running_mean.double() * scale
     values = torch.cat((bias[:, None], weight), dim=1)
-    rows = weight.new_zeros((n, 3 * (k + 1), 128))
-    for part in range(3):
+    rows = weight.new_zeros((n, 4 * (k + 1), 128))
+    for part in range(4):
         _, exponent = torch.frexp(values.abs())
         step = torch.ldexp(torch.ones_like(values), exponent - 5)
         digit = torch.round(values / step) * step
-        rows[:, part::3, :] = digit[:, :, None]
+        rows[:, part::4, :] = digit[:, :, None]
         values = values - digit
-    rows = torch.nn.functional.pad(rows, (0, 0, 0, 13 * (k + 1)))
     return {"w": rows.reshape(-1, 128).float()}
