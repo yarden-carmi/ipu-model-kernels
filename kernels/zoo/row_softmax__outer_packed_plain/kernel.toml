@@ -1,0 +1,97 @@
+[kernel]
+op = "row_softmax"
+formats = ["e2"]
+
+[params.n]
+type = "int"
+min = 1
+max = 4096
+default = 64
+[params.rows]
+type = "int"
+min = 1
+default = 1024
+[params.in0_d0]
+type = "int"
+min = 1
+default = 4
+[params.in0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 4
+[params.in0_d2]
+type = "int"
+min = 1
+default = 64
+[params.in0_d3]
+type = "int"
+min = 1
+max = 4096
+default = 64
+[params.out0_d0]
+type = "int"
+min = 1
+default = 4
+[params.out0_d1]
+type = "int"
+min = 1
+max = 4096
+default = 4
+[params.out0_d2]
+type = "int"
+min = 1
+default = 64
+[params.out0_d3]
+type = "int"
+min = 1
+max = 4096
+default = 64
+
+[derived]
+chunks = "ceil(n / 128)"
+staged = "base(packed_stage)"
+gathered = "base(gathered_input)"
+gather_limit = "125"
+M = "rows * chunks - 1"
+tiny = "constant(0, 90, 1, 0)"
+full = "ds(128) + ds(1) * 65536"
+tail = "ds(n - (chunks - 1) * 128) + 344 * 65536"
+scratch_qf = "56 + 88 * 65536"
+zero_ds = "ds(0) + 344 * 65536"
+
+[inputs.in0]
+shape = ["in0_d1 * in0_d2 * ceil(in0_d3 / 64) * ceil(in0_d0 * 64 / 128)", 128]
+range = [-2, 2]
+[inputs.lut_exp2]
+shape = [5, 128]
+[inputs.lut_reciprocal]
+shape = [5, 128]
+[outputs.out0]
+shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+[scratch.tmp]
+shape = [8, 128]
+[scratch.roots]
+shape = ["2 * chunks", 128]
+[scratch.packed_stage]
+shape = ["(3 * rows + 4) * chunks", 128]
+[scratch.gathered_input]
+shape = ["rows * chunks", 128]
+
+[cases.default]
+
+[abi]
+in0 = "CR2"
+staged = "CR9"
+gathered = "CR7"
+out0 = "CR3"
+scratch_qf = "CR4"
+tmp = "CR5"
+qf_in0 = "CR6"
+tiny = "CR8"
+qf_out0 = "CR10"
+roots = "CR11"
+lut_exp2 = "CR12"
+lut_reciprocal = "CR13"
+tail = "CR14"
+full = "CR15"
