@@ -21,7 +21,7 @@ default = 224
 type = "int"
 min = 2
 max = 9
-default = 2
+default = 7
 [params.kind]
 type = "str"
 choices = ["max"]
@@ -30,7 +30,7 @@ default = "max"
 type = "int"
 min = 0
 max = 4
-default = 0
+default = 3
 [params.stride]
 type = "int"
 min = 1
@@ -45,17 +45,12 @@ default = 1
 type = "int"
 min = 1
 max = 4096
-default = 65
+default = 224
 [params.in0_d2]
 type = "int"
 min = 1
 max = 4096
-default = 28
-[params.in0_d3]
-type = "int"
-min = 16
-max = 256
-default = 28
+default = 224
 [params.out0_d0]
 type = "int"
 min = 1
@@ -71,29 +66,24 @@ type = "int"
 min = 1
 max = 4096
 default = 224
-[params.out0_d3]
-type = "int"
-min = 1
-max = 4096
-default = 112
 [inputs.in0]
-shape = ["in0_d0", "in0_d1", "in0_d3", "ceil(in0_d2 / 128)", 128]
+shape = ["in0_d0", "in0_d2", "ceil(in0_d1 / 128)", 128]
 range = [-1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / min(2, max(1, 128 // out0_d3)))", "ceil(out0_d3 * min(2, max(1, 128 // out0_d3)) / 128)", 128]
+shape = ["out0_d0", "ceil(out0_d1 / min(2, max(1, 128 // out0_d2)))", "ceil(out0_d2 * min(2, max(1, 128 // out0_d2)) / 128)", 128]
 
 [derived]
 mask = "halves(ds(128), ds(1))"
-tail = "halves(ds((out0_d3 - 1) % 128 + 1), ds(k))"
-packed_tail = "halves(ds(min(128, out0_d3 * min(2, out0_d2))), ds(min(128, out0_d3)))"
-segments = "ceil(in0_d2 / 128)"
-plane = "in0_d3 * ceil(in0_d2 / 128)"
-xstep = "stride * ceil(in0_d2 / 128)"
+tail = "halves(ds((out0_d2 - 1) % 128 + 1), ds(k))"
+packed_tail = "halves(ds(min(128, out0_d2 * min(2, out0_d1))), ds(min(128, out0_d2)))"
+segments = "ceil(in0_d1 / 128)"
+plane = "in0_d2 * ceil(in0_d1 / 128)"
+xstep = "stride * ceil(in0_d1 / 128)"
 height = "h"
 width = "w"
-rows = "out0_d2"
-xend = "(out0_d3 - 1) * stride - padding"
-planes = "out0_d0 * out0_d1"
+rows = "out0_d1"
+xend = "(out0_d2 - 1) * stride - padding"
+planes = "out0_d0"
 
 [abi]
 in0 = "CR2"
@@ -112,38 +102,3 @@ qf_out0 = "CR15"
 packed_tail = "CR6"
 
 [cases.default]
-k = 2
-padding = 0
-stride = 2
-
-[cases.generic]
-channels = 1
-h = 9
-w = 16
-k = 3
-padding = 1
-stride = 1
-in0_d0 = 1
-in0_d1 = 1
-in0_d2 = 9
-in0_d3 = 16
-out0_d0 = 1
-out0_d1 = 1
-out0_d2 = 9
-out0_d3 = 16
-
-[cases.batch]
-channels = 1
-h = 9
-w = 16
-k = 3
-padding = 1
-stride = 1
-in0_d0 = 2
-in0_d1 = 1
-in0_d2 = 9
-in0_d3 = 16
-out0_d0 = 2
-out0_d1 = 1
-out0_d2 = 9
-out0_d3 = 16

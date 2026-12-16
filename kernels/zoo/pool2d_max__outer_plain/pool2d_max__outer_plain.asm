@@ -1,7 +1,7 @@
 {% set q = cr.qf_in0 ~ '.L' %}
 {% set full = cr.mask ~ '.L' %}
 {% set one = cr.mask ~ '.H' %}
-{% set single_segment = in0_d2 <= 128 %}
+{% set single_segment = in0_d1 <= 128 %}
 {% macro ytaps(first_column) %}
 {% for tap in range(k) %}
     MULT.EE LR6 CR1 0 LR12 {{ full }} {{ q }} ; AGG.MAX{% if first_column and loop.first %}.FIRST{% endif %} LR5 {{ one }} ; INC LR6 1{% if not loop.last %} ; BEQ LR6 LR14 column_done{% elif first_column %} ; B column_done{% endif %} ;;
@@ -18,7 +18,7 @@ plane:
 row:
     SET LR4 CR0 ; SET LR8 LR1 ;;
 {% if padding %}    DEC LR4 {{ padding }} ;;
-{% for _ in range(padding) %}    DEC LR8 {{ (in0_d2 + 127) // 128 }} ;;{% endfor %}{% endif %}
+{% for _ in range(padding) %}    DEC LR8 {{ (in0_d1 + 127) // 128 }} ;;{% endfor %}{% endif %}
 {% if single_segment %}
 {# Clip Y once per output row; each loaded column supplies all its Y taps. #}
     SET LR13 LR0 ; SET LR14 LR0 ; SET LR12 CR0 ; BGE.S LR0 CR0 ystart_ready ;;
@@ -99,7 +99,7 @@ yready:
 more_{{ x }}:
     MULT.EE LR13 CR1 0 LR12 {{ full }} {{ q }} ; AGG.MAX LR5 {{ one }} ;;
 xnext_{{ x }}:
-{% if not loop.last %}    INC LR11 1 ; INC LR7 {{ (in0_d2 + 127) // 128 }} ;;
+{% if not loop.last %}    INC LR11 1 ; INC LR7 {{ (in0_d1 + 127) // 128 }} ;;
 {% else %}    SET LR10 LR10 ;;
 {% endif %}{% endfor %}
 ynext:
@@ -113,10 +113,10 @@ ynext:
 advance:
     INC LR4 {{ stride }} ; ADD LR8 LR8 {{ cr.xstep }} ; B pixel ;;
 rowtail:
-{% if out0_d3 <= 64 %}
+{% if out0_d2 <= 64 %}
     INC LR3 1 ;;
     BLT.S LR3 {{ cr.rows }} packed_continue ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_tail }}.{% if out0_d2 % 2 %}H{% else %}L{% endif %} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_tail }}.{% if out0_d1 % 2 %}H{% else %}L{% endif %} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     INC LR2 1 ; B plane_done ;;
 packed_continue:
     SET LR6 LR3 ;;
