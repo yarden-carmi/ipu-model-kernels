@@ -1,37 +1,25 @@
-{% macro load(slot) %}LD.MULT.CYCLIC LR4 {{cr.w}} {{slot}} ; INC LR4 1{% endmacro %}
-{% macro mul(slot, lane, first=false) %}MULT.RC.VE {{slot}} {{lane}} 0 LR0 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD{% if first %}.FIRST{% endif %}{% endmacro %}
-    SET LR0 CR0 ; SET LR1 CR0 ; SET LR5 CR0 ;;
-    INC LR1 127 ; SET LR13 CR0 ;;
-    INC LR1 1 ; DEC LR13 1 ;;
-    SET LR8 CR0 ; SET LR10 {{cr.rows}} ; DEC LR5 1 ;;
-row:
-    SET LR4 CR0 ; SET LR6 {{cr.tiles}} ;;
-    DEC LR4 1 ;;
-tile:
-    {{load('LR0')}} ; SET LR2 LR8 ; SET LR9 {{cr.chunks}} ;;
-    {{mul('LR0', 'CR1', true)}} ; {{load('LR1')}} ;;
-    {{mul('LR1', 'CR1')}} ; LD.MULT R0 LR2 {{cr.in0}} ;;
-chunk:
-    SET LR7 CR0 ; SET LR3 CR0 ;;
-    INC LR7 126 ;;
-    {{load('LR0')}} ; BNE LR9 CR0 lane ;;
-    SET LR7 {{cr.end}} ; BLT.S {{cr.end}} CR0 last_lane ;;
-lane:
-    {{mul('LR0', 'LR3')}} ; {{load('LR1')}} ;;
-    {{mul('LR1', 'LR11')}} ; {{load('LR0')}} ; SET LR11 LR3 ; INC LR3 1 ; BLT.S LR3 LR7 lane ;;
-last_lane:
-    {{mul('LR0', 'LR3')}} ; {{load('LR1')}} ; BEQ LR9 CR0 finish ;;
-    {{mul('LR1', 'LR3')}} ; LD.MULT R0 LR2 {{cr.in0}} ; INC LR2 1 ; DEC LR9 1 ; B chunk ;;
-finish:
-    {{mul('LR1', 'LR3')}} ; INC LR13 1 ; LD.MULT R0 LR13 {{cr.in1}} ;;
-    MULT.VE LR0 CR1 0 LR0 {{cr.full}}.L {{cr.qf_in1}}.L ; ACC.ADD ; DEC LR6 1 ;;
-    {% if s0_n % 128 %}BEQ LR6 CR0 last ;;{% endif %}
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR5 ; INC LR5 1 ; BNE LR6 CR0 tile ;;
-    {% if s0_n % 128 %}B row_done ;;
-last:
-    ACTIVATE.QUANTIZE {{act_out0 | default('identity')}} {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR5 ; INC LR5 1 ;;
-row_done:
-    {% endif %}
-    ADD LR8 LR8 {{cr.chunks}} ; DEC LR10 1 ;;
-    INC LR8 1 ; BNE LR10 CR0 row ;;
+{# Pass 1: acc row b (128 lanes) = sum over k of in0[k] * W[b*128 + lane, k], k padded to 640 (5 chunks of 128 k).
+   Weight row g = b*640 + k is loaded into R_CYCLIC slot 0 one word ahead of its MULT.
+   Pass 2: out row b = in1 row b * acc row b.
+   LD and MULT read LR operands after the same word's INC, so pointers are set one step ahead. #}
+    SET LR2 CR0 ; SET LR5 CR0 ; SET LR4 CR0 ;;
+    LD.MULT.CYCLIC LR2 {{ cr.weight }} LR0 ;;
+{% for b in range(12) %}
+{% for kr in range(5) %}
+    LD.MULT R0 LR4 {{ cr.in0 }} ; SET LR3 CR0 ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{% if kr == 0 %}.FIRST{% endif %} ; LD.MULT.CYCLIC LR2 {{ cr.weight }} LR0 ; INC LR2 1 ; INC LR4 1 ;;
+b{{ b }}k{{ kr }}:
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ; LD.MULT.CYCLIC LR2 {{ cr.weight }} LR0 ; INC LR2 1 ; BLT.S LR3 {{ cr.last }} b{{ b }}k{{ kr }} ;;
+{% endfor %}
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_acc }}.L {{ cr.acc }} LR5 ;;
+    INC LR5 1 ; SET LR4 CR0 ;;
+{% endfor %}
+    SET LR5 CR0 ; SET LR6 CR0 ; SET LR7 CR0 ;;
+{% for b in range(12) %}
+    LD.MULT R0 LR6 {{ cr.in1 }} ;;
+    LD.MULT.CYCLIC LR7 {{ cr.acc }} LR0 ; INC LR6 1 ;;
+    MULT.RC.VV LR0 R0 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; INC LR7 1 ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    INC LR5 1 ;;
+{% endfor %}
     HALT ;;

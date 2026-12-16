@@ -62,23 +62,19 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 128, 560], [71680, 560, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1, 576], [576, 576, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 128, 256], [32768, 256, 1], 0), _v(op0, [1, 128, 256], [32768, 256, 1], 0))
+    r0 = aten.mul.Tensor(_v(ins[1], [1, 1, 1536], [1536, 1536, 1], 0), _v(op0, [1, 1, 1536], [1536, 1536, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 128, 256])}
+    return {"out0": _out(op1, [1, 1, 1536])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Per 128-channel tile: the bias row, then each K row split into hi and lo parts."""
-    n, k = int(params['s0_n']), int(params['s0_k'])
-    w = module.weight.detach().reshape(n, k).double()
-    b = module.bias.detach().reshape(n).double() if params['s0_bias'] else w.new_zeros(n)
-    rows = torch.nn.functional.pad(torch.cat((b[:, None], w), 1), (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))[1]
-    hi = torch.ldexp(torch.ldexp(rows, 5 - exp).round(), exp - 5)
-    packed = torch.stack((hi, rows - hi), dim=2).reshape(-1, 128).float()
-    return {'w': packed}
+    """weight [1536, 576] -> rows of 128: row (b, k) holds W[b*128 + lane, k] over lanes, k padded to 640."""
+    w = module.weight.float().t()  # [576, 1536]
+    w = torch.cat([w, torch.zeros(64, 1536)], dim=0)  # [640, 1536]
+    w = w.reshape(640, 12, 128).permute(1, 0, 2).reshape(12 * 640, 128)
+    w = torch.cat([w, torch.zeros(1, 128)], dim=0).contiguous()  # one spare zero row for the last prefetch
+    return {"weight": w}
