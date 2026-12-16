@@ -3,40 +3,38 @@ op = "bmm_table"
 formats = ["e3"]
 [params]
 b = {type="int", min=1, max=65535, default=1}
-k = {type="int", min=16, max=65535, multiple_of=16, default=1024}
+k = {type="int", min=16, max=1024, multiple_of=16, default=1024}
 m = {type="int", min=1, max=65535, default=2}
-n = {type="int", min=1, max=65535, default=1024}
+n = {type="int", min=1, max=128, default=3}
 in0_d0 = {type="int", min=1, max=65535, default=1}
 in0_d1 = {type="int", min=1, max=65535, default=1}
 in0_d2 = {type="int", min=1, max=65535, default=2}
-in0_d3 = {type="int", min=1, max=65535, default=1024}
+in0_d3 = {type="int", min=16, max=1024, multiple_of=16, default=1024}
 out0_d0 = {type="int", min=1, max=65535, default=1}
 out0_d1 = {type="int", min=1, max=65535, default=1}
 out0_d2 = {type="int", min=1, max=65535, default=2}
+out0_d3 = {type="int", min=1, max=128, default=3}
 act_out0 = {type="str", choices=["tanh"], default="tanh"}
 [derived]
-chunks = "ceil(in0_d3/128)-1"
-groups = "halves(out0_d0*out0_d1-1,2*ceil(in0_d3/128))"
-rows = "halves(out0_d2-1,ceil(in0_d3/128))"
+chunks = "ceil(in0_d3/128)"
+rows = "in0_d0*in0_d1*in0_d2"
 width = "halves(ds(128),ds((in0_d3-1)%128+1))"
-tail = "ds(min(128,out0_d2))"
-cols = "0"
+tail = "ds(out0_d3)"
+nl = "out0_d3"
 [inputs.in0]
 shape = ["in0_d0*in0_d1*in0_d2*ceil(in0_d3/128)", 128]
 range = [-1, 1]
 [inputs.w]
-shape = ["4*ceil(in0_d3/128)", 128]
+shape = ["2*out0_d3*ceil(in0_d3/128)", 128]
 range = [-1, 1]
+[inputs.guard]
+shape = [2, 128]
+range = [0, 0]
 [inputs.lut]
 shape = [5, 128]
 range = [0, 0]
-[inputs.guard]
-shape = [35, 128]
-range = [-3, 0]
 [outputs.out0]
-shape = ["out0_d0*out0_d1*ceil(out0_d2/128)", 128]
-[scratch.tmp]
-shape = [34, 128]
+shape = ["out0_d0*out0_d1*out0_d2", 128]
 [abi]
 in0 = "CR2"
 w = "CR3"
@@ -45,11 +43,13 @@ lut = "CR5"
 guard = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR8"
-qf_guard = "CR9"
-groups = "CR10"
+chunks = "CR10"
 width = "CR11"
 tail = "CR12"
 rows = "CR13"
-tmp = "CR14"
-cols = "CR15"
+nl = "CR14"
+tmp = "CR9"
+
+[scratch.tmp]
+shape = [1, 128]
 [cases.default]
