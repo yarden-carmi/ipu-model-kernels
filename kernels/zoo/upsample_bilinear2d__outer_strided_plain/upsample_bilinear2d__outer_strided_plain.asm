@@ -1,0 +1,9 @@
+    SET LR0 CR0 ;;
+    SET LR1 CR0 ;;
+loop:
+    LD.MULT.CYCLIC LR0 CR2 LR1 ;;
+    MULT.RC.VE LR1 CR1 0 LR1 CR15.L CR13.L ; ACC.ADD.FIRST ;;
+    ACTIVATE.QUANTIZE identity CR15.L CR14.L CR3 LR0 ;;
+    INC LR0 1 ;;
+    BLT.S LR0 CR4 loop ;;
+    HALT ;;
