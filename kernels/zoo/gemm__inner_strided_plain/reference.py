@@ -62,17 +62,19 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1214, 768], [932352, 768, 1], 0), module.weight, module.bias)
-    op0 = _pick(r0, 0)  # step 0
+    r0 = aten.view.default(_v(ins[0], [1, 1, 768], [768, 768, 1], 0), [-1, 768])
+    r1 = aten.addmm.default(module.bias, _l(r0, 0, [1, 768], [768, 1], 0), module.weight)
+    r2 = aten.view.default(_l(r1, 0, [1, 768], [768, 1], 0), [1, 1, 768])
+    op0 = _pick(r2, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(op0, [1, 1214, 768], [932352, 768, 1], 0), _v(ins[1], [1, 1214, 768], [932352, 768, 1], 0))
+    r0 = aten.add.Tensor(_v(op0, [1, 1, 768], [768, 768, 1], 0), _v(ins[1], [1, 1, 768], [768, 768, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 1214, 768])}
+    return {"out0": _out(op1, [1, 1, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    weight = module.weight.detach().reshape(params["s0_n"], params["s0_k"])
+    weight = module.weight.detach().reshape(params["s0_k"], params["s0_n"]).transpose(0, 1)
     n, k = weight.shape
     bias = module.bias.detach() if params["s0_bias"] else weight.new_zeros(n)
     data = torch.cat((bias[:, None], weight), dim=1)

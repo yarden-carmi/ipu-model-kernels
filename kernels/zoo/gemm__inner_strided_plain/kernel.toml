@@ -14,7 +14,7 @@ default = 768
 type = "int"
 min = 1
 max = 65536
-default = 1214
+default = 1
 [params.s0_n]
 type = "int"
 min = 1
@@ -37,7 +37,7 @@ default = 0
 type = "int"
 min = 1
 max = 9000000000
-default = 932352
+default = 768
 [params.in0_d0]
 type = "int"
 min = 1
@@ -52,7 +52,7 @@ default = 12
 type = "int"
 min = 1
 max = 65536
-default = 1214
+default = 1
 [params.in0_d3]
 type = "int"
 min = 64
@@ -67,7 +67,7 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 1214
+default = 1
 [params.in1_d2]
 type = "int"
 min = 1
@@ -82,7 +82,7 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 1214
+default = 1
 [params.out0_d2]
 type = "int"
 min = 1
