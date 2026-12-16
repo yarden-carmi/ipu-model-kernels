@@ -9,7 +9,8 @@ kind = "whole"
 [layout.out0]
 lanes = 3
 rows = [0, 1, 2]
-pack = "1 + 8 * max(0, 1 - max(d3 - 14, 14 - d3))"
+pack = "1 + 13 * max(0, 1 - max(d3 - 14, 14 - d3))"
+pad = "(-d3 * (1 + 13 * max(0, 1 - max(d3 - 14, 14 - d3)))) % 128 + 768 * max(0, 1 - max(d3 - 14, 14 - d3))"
 [lut.out0]
 range_mode = 2
 range_exp = "3 + 3 * max(0, 2 - cout)"

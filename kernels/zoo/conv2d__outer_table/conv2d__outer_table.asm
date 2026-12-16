@@ -176,6 +176,37 @@ zero_{{tag}}:
 
 {# Pack the channel vectors of one or two pixels into the consumer's rows.
    Scratch is pixel-major, each pixel occupying ob channel blocks. #}
+{% macro linear_segment(tag, count, active) %}
+    MULT.EE LR0 CR0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ; SET LR5 CR0 ;;
+    DEC LR5 1 ;;
+    {{number('LR7', count)}}
+    LD.MULT R0 LR6 {{cr.tmpout}} ;;
+linear_{{tag}}:
+{% for d in range(stage_digits) %}
+    MULT.EE {{'LR2' if dw else 'LR0'}} CR1 0 LR0 {{ds}} {{iq}} ; AGG.SUM{{'.FIRST' if loop.first else ''}} LR5 {{cr.one_ds}}.L {% if loop.first %}; INC LR5 1{% endif %}{% if not loop.last %}; INC LR6 1 ; LD.MULT R0 LR6 {{cr.tmpout}}{% else %}; ADD LR6 LR6 {{cr.pitch}}.H ; DEC LR7 1{% endif %} ;;
+{% endfor %}
+    BNE LR7 CR0 linear_{{tag}} ; LD.MULT R0 LR6 {{cr.tmpout}} ;;
+    SET LR13 LR6 ;;
+    {{activate(tag, active)}}
+    SET LR6 LR13 ; ACTIVATE.QUANTIZE identity {{active}} {{oq}} {{cr.out0}} LR4 ;;
+    INC LR4 1 ;;
+{% endmacro %}
+
+{% macro linear_group(tag, height) %}
+{% set pixels = height * out0_d3 %}
+{% if pixels >= 128 %}
+    {{linear_segment(tag ~ '_full', 128, ds)}}
+{% endif %}
+{% if pixels % 128 %}
+    {{linear_segment(tag ~ '_tail', pixels % 128, cr.tapstep ~ '.H' if height == 14 else cr.one_ds ~ '.H')}}
+{% endif %}
+    MULT.VE LR0 CR0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ;;
+{% for z in range(8 - (pixels + 127) // 128) %}
+    ACTIVATE.QUANTIZE identity {{cr.window_end}}.H {{oq}} {{cr.out0}} LR4 ;;
+    INC LR4 1 ;;
+{% endfor %}
+{% endmacro %}
+
 {% macro output_group(tag, pixels) %}
 {% set nrows = (2 * cout + 127) // 128 + 1 %}
 {% set total = pixels * cout %}
@@ -315,7 +346,7 @@ ky:
 {% endif %}
 {% if full_window %}
     BLT.S LR6 CR0 edge_x ;;
-    BGE.S LR6 {{cr.window_end}} edge_x ; LD.MULT R0 LR9 {{cr.weights}} ;;
+    BGE.S LR6 {{cr.window_end}}{{'.L' if out0_d3 == 14 else ''}} edge_x ; LD.MULT R0 LR9 {{cr.weights}} ;;
     {{horizontal_window()}}
 edge_x:
 {% endif %}
@@ -391,6 +422,19 @@ next_output_row:
     SET LR2 CR0 ; SET LR3 CR0 ; SET LR4 CR0 ;;
     SET LR8 CR0 ;;
 transpose_channel:
+{% if out0_d3 == 14 %}
+    SET LR6 LR3 ;;
+{% if out0_d2 // 14 %}
+    {{number('LR14', out0_d2 // 14)}}
+linear_group_loop:
+    {{linear_group('group', 14)}}
+    DEC LR14 1 ;;
+    BNE LR14 CR0 linear_group_loop ;;
+{% endif %}
+{% if out0_d2 % 14 %}
+    {{linear_group('partial', out0_d2 % 14)}}
+{% endif %}
+{% else %}
     SET LR9 CR0 ; SET LR12 LR3 ;;
 transpose_row:
     MULT.EE LR0 CR0 0 LR0 {{ds}} {{oq}} ; ACC.ADD.FIRST ; SET LR5 CR0 ;;
@@ -437,6 +481,7 @@ transpose_stored:
     INC LR4 1 ;;
     {{number('LR7', out0_d2)}}
     BLT.S LR9 LR7 transpose_row ;;
+{% endif %}
     INC LR8 1 ; INC LR2 1 ;;
 {% if dw %}
     {{number('LR7', 128)}}
