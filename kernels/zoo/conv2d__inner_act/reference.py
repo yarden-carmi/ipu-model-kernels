@@ -53,11 +53,11 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 112, 112], [802816, 12544, 112, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 128, 56, 56], [401408, 3136, 56, 1], 0))
+    r0 = aten.relu_.default(_v(op0, [1, 64, 112, 112], [802816, 12544, 112, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 128, 56, 56])}
+    return {"out0": _out(op1, [1, 64, 112, 112])}
 # ---- end of the frozen reference ----
 
 
@@ -78,9 +78,12 @@ def fold(module, **params):
         if params["bias"] and conv_bias is not None:
             bias = bias + conv_bias.double() * scale
         weight = weight * scale[:, None, None, None]
-    cout, ni, kh, kw = weight.shape
     groups = params['groups']
     cin = params['cin']
+    # the call may be a piece of the operation: its own cout and cin/groups
+    weight = weight[-params['cout']:, :cin // groups]
+    bias = bias[-params['cout']:]
+    cout, ni, kh, kw = weight.shape
     taps = weight.new_zeros((kw, kh, cin, cout), dtype=torch.double)
     outputs = cout // groups
     for group in range(groups):
@@ -89,16 +92,14 @@ def fold(module, **params):
     rows = torch.cat((bias.double().reshape(1, cout), taps.reshape(-1, cout)))
     rows = torch.nn.functional.pad(rows, (0, (-cout) % 128))
     rows = rows.reshape(rows.shape[0], -1, 128).transpose(0, 1)
-    _, exp = torch.frexp(rows.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 4)
-    high = (rows / step).round().clamp(-15, 15) * step
-    residual = rows - high
-    _, exp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 4)
-    middle = (residual / step).round().clamp(-15, 15) * step
-    residual = residual - middle
-    _, exp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exp.double() - 4)
-    low = (residual / step).round().clamp(-15, 15) * step
-    weights = torch.stack((high, middle, low, residual - low), dim=2).reshape(rows.shape[0], -1, 128)
+    residual = rows
+    digits = []
+    for _ in range(5):
+        _, exp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
+        step = torch.exp2(exp.double() - 4)
+        digit = (residual / step).round().clamp(-15, 15) * step
+        digits.append(digit)
+        residual = residual - digit
+    digits.append(residual)
+    weights = torch.stack(digits, dim=2).reshape(rows.shape[0], -1, 128)
     return {'weights': weights}
