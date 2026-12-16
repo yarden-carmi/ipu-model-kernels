@@ -72,7 +72,7 @@ range = [-2.0, 2.0]
 [inputs.lut_exp2]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d3 / 4) * ceil(out0_d1 * 4 / 128)", 128]
+shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 9) * ceil(9 * out0_d3 / 1024) * 8", 128]
 [scratch.scalar]
 shape = [1, 128]
 
@@ -91,7 +91,7 @@ channels = "in0_d1"
 batches = "in0_d0"
 height = "in0_d2"
 out_step = "in0_d0 * plane"
-ds_pair = "ds((in0_d3 - 1) % 128 + 1) + ds(128) * 65536"
+ds_pair = "ds(0) + ds(128) * 65536"
 fp_lo = "0x43010080"
 fp_neg = "0x43010000"
 fp_hi = "0x43012000"
@@ -106,6 +106,12 @@ channel_count = "in0_d0 * in0_d1"
 packed_tail = "ds(min(128, ((in0_d2 - 1) % pack_count + 1) * in0_d3))"
 lane_width = "in0_d3"
 width_tail = "ds((in0_d3 - 1) % 128 + 1)"
+idxlo = "0x03020100"
+idxhi = "0x07060504"
+scale_eighth = "constant(0, 124, 1, 1)"
+ngroups = "in0_d2 // 9 - 1"
+nchannels = "in0_d0 * in0_d1 - 1"
+output_ds = "ds((9 * in0_d3 - 1) % 128 + 1) + ds((((in0_d2 - 1) % 9 + 1) * in0_d3 - 1) % 128 + 1) * 65536"
 
 [abi]
 in0 = "CR2"
@@ -114,14 +120,15 @@ qf_in0 = "CR4"
 qf_out0 = "CR5"
 fp_neg = "CR6"
 lut_exp2 = "CR12"
-pack_count = "CR13"
+idxlo = "CR13"
 ds_pair = "CR14"
-fp_hi = "CR10"
+output_ds = "CR10"
 nx_scale = "CR11"
 scalar = "CR15"
 scale_hi = "CR7"
 scale_nx = "CR9"
-stream_end = "CR8"
-plane = "LR15"
+scale_eighth = "CR8"
+ngroups = "LR10"
+nchannels = "LR12"
 
 [cases.default]
