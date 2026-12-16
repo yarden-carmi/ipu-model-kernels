@@ -4,8 +4,8 @@ chain_out = ["out0"]
 
 [layout.in0]
 lanes = 0
-rows = [1, 2]
-pack = 32
+rows = [2, 1]
+pack = 64
 
 [view.in0]
 kind = "whole"

@@ -57,17 +57,21 @@ tail = "ds((n - 1) % 128 + 1)"
 rows = "out0_d0 * out0_d1"
 last_lane = "31"
 slot = "128"
-chunks = "k // 32"
+chunks = "halves(k // 32, qf(1, 4, 8))"
 dot_chunks = "ceil(k / 32)"
 one = "ds(1)"
+width = "ceil(in0_d1 / 64)"
+sixtyfour = "64"
 minusone = "-1"
 
 [inputs.in0]
-shape = ["in0_d1 * ceil(in0_d2 / 32) * ceil(in0_d0 * 32 / 128)", 128]
+shape = ["in0_d2 * ceil(in0_d1 / 64) * ceil(in0_d0 * 64 / 128)", 128]
 [inputs.w]
-shape = ["max(n * (ceil(k / 32) + 1), tiles * (k + 1)) + 1", 128]
+shape = ["tiles * (k + 1) + 1", 128]
 [outputs.out0]
 shape = ["rows * ceil(out0_d2 / 128)", 128]
+[scratch.tmp]
+shape = [2, 128]
 
 [abi]
 in0 = "CR2"
@@ -75,15 +79,15 @@ w = "CR3"
 out0 = "CR4"
 qf_in0 = "CR5"
 qf_out0 = "CR6"
-tiles = "CR7"
+tmp = "CR7"
 full = "CR8"
 tail = "CR9"
 rows = "CR11"
 k = "CR12"
 chunks = "CR13"
 minusone = "CR15"
-dot_chunks = "CR14"
-one = "CR10"
+width = "CR14"
+sixtyfour = "CR10"
 
 [golden]
 tolerance = {e2 = "NX8_STEP", e3 = "NX8_STEP"}

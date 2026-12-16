@@ -1,4 +1,65 @@
-{% if in0_d0 == 1 %}
+{% if in0_d0 == 1 and n == 1 and k <= 4096 %}
+    SET LR0 CR0 ; SET LR1 {{ cr.sixtyfour }} ; SET LR5 {{ cr.minusone }} ;;
+    ADD LR1 LR1 {{ cr.sixtyfour }} ;;
+    SET LR8 CR0 ; SET LR10 {{ cr.width }} ;;
+narrow_block:
+    SET LR2 LR8 ; SET LR4 CR0 ; LD.MULT R0 LR4 {{ cr.w }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ;;
+{% for block in range((k + 127) // 128) %}
+    SET LR4 CR0 ; SET LR3 {{ cr.minusone }} ;;
+    INC LR4 {{ block + 1 }} ; LD.MULT R0 LR4 {{ cr.w }} ;;
+{% set count = [128, k - block * 128] | min %}
+{% if count > 1 %}
+    SET LR7 {{ cr.minusone }} ;;
+    INC LR7 {{ count - 2 }} ;;
+narrow_k_{{ block }}:
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1 ; ADD LR2 LR2 {{ cr.width }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; BLT.S LR3 LR7 narrow_k_{{ block }} ;;
+{% endif %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; INC LR3 1{% if not loop.last %} ; ADD LR2 LR2 {{ cr.width }} ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0{% endif %} ;;
+{% endfor %}
+    SET LR4 CR0 ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.chunks }}.H {{ cr.tmp }} LR4 ;;
+    LD.MULT R0 LR4 {{ cr.tmp }} ;;
+    INC LR4 1 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.chunks }}.H ; ACC.SUB ; ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.chunks }}.H {{ cr.tmp }} LR4 ;;
+    LD.MULT R1 LR4 {{ cr.tmp }} ; SET LR7 CR0 ;;
+    SET LR4 CR0 ; LD.MULT R0 LR4 {{ cr.tmp }} ;;
+    INC LR4 {{ (k + 127) // 128 + 1 }} ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR1 ; SET LR3 {{ cr.minusone }} ; INC LR5 1 ;;
+    {% if out0_d1 % 64 %}BEQ LR10 CR1 narrow_tail ;;{% endif %}
+    INC LR7 63 ; B narrow_store ;;
+{% if out0_d1 % 64 %}
+narrow_tail:
+    INC LR7 {{ out0_d1 % 64 - 1 }} ;;
+{% endif %}
+narrow_store:
+    MULT.RC.VE LR1 LR3 0 LR0 {{ cr.full }}.L {{ cr.chunks }}.H ; ACC.ADD.FIRST ; INC LR3 1 ;;
+    MULT.RC.VE LR1 LR6 0 LR0 {{ cr.full }}.L {{ cr.chunks }}.H ; ACC.ADD ; ADD LR6 LR3 LR1 ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; BLT.S LR3 LR7 narrow_next ;;
+    INC LR8 1 ; DEC LR10 1 ; BNE LR10 CR1 narrow_block ;;
+    HALT ;;
+narrow_next:
+    INC LR5 1 ; B narrow_store ;;
+{% elif in0_d0 == 1 %}
+    SET LR0 CR0 ; SET LR5 {{ cr.minusone }} ; SET LR8 CR0 ;;
+    SET LR3 CR0 ; SET LR10 {{ cr.rows }} ;;
+direct_row:
+    SET LR4 {{ cr.minusone }} ; SET LR6 CR0 ;;
+    INC LR6 {{ (n + 127) // 128 }} ;;
+direct_tile:
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; SET LR2 LR8 ; SET LR7 {{ cr.k }} ;;
+    SUB LR2 LR2 {{ cr.width }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR2 LR2 {{ cr.width }} ;;
+direct_k:
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; DEC LR7 1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; ADD LR2 LR2 {{ cr.width }} ; BNE LR7 CR1 direct_k ;;
+    DEC LR6 1 ; BEQ LR6 CR1 direct_last ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; B direct_tile ;;
+direct_last:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; INC LR3 1 ; DEC LR10 1 ;;
+    BLT.S LR3 {{ cr.sixtyfour }} direct_continue ;;
+    SET LR3 CR0 ; INC LR8 1 ;;
+direct_continue:
+    BNE LR10 CR0 direct_row ;;
+    HALT ;;
+{% elif false %}
 {% macro dot_tile(count, label, ds) %}
     SET LR6 CR0 ; SET LR7 CR0 ; SET LR11 CR0 ;;
     INC LR11 {{ count - 1 }} ;;
@@ -36,10 +97,11 @@ dot_tile_loop:
     SET LR0 CR0 ; SET LR5 {{ cr.minusone }} ; SET LR8 CR0 ;;
     SET LR10 {{ cr.rows }} ;;
 row:
-    SET LR4 {{ cr.minusone }} ; SET LR6 {{ cr.tiles }} ;;
+    SET LR4 {{ cr.minusone }} ; SET LR6 CR0 ;;
+    INC LR6 {{ (n + 127) // 128 }} ;;
     {{ load_weight() }} ;;
 tile:
-    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ load_weight() }} ; SET LR2 LR8 ; SET LR7 {{ cr.chunks }} ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; {{ load_weight() }} ; SET LR2 LR8 ; SET LR7 {{ cr.chunks }}.L ;;
 {% if k >= 32 %}
 chunk:
     LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR3 {{ cr.minusone }} ;;
