@@ -821,6 +821,12 @@
    {{number('LR14',stage)}}
 row_loop:
    {{number('LR14',stage)}}
+   SET LR1 CR0 ;;
+   {% for bit in range(k.bit_length()-1,-1,-1) %}
+   {% if not loop.first %}ADD LR1 LR1 LR1 ;;{% endif %}
+   {% if (k // 2**bit) % 2 %}ADD LR1 LR1 LR2 ;;{% endif %}
+   {% endfor %}
+   ADD LR14 LR14 LR1 ;;
  {% if false %}
  {# Decode the view's linear offset into the physical packed input layout. #}
  SET LR10 LR2 ; SET LR7 CR0 ;;
@@ -924,6 +930,62 @@ row_loop:
    strided_tail:
    {{gathered(tail)}}
    {% else %}
+   {# Decode the transposed view's flat offset into channel-lane rows. #}
+   SET LR6 LR2 ; SET LR3 CR0 ;;
+   {{number('LR7',out0_d1)}}
+   {% for bit in range(((rows - 1) // out0_d1).bit_length() - 1, -1, -1) %}
+   {{number('LR7',out0_d1 * 2**bit)}}
+   BLT.S LR6 LR7 input_decode_row_bit_{{bit}} ;;
+   SUB LR6 LR6 LR7 ; {{number('LR7',2**bit)}} ADD LR3 LR3 LR7 ;;
+   input_decode_row_bit_{{bit}}:
+   {% endfor %}
+   {% for bit in range(out0_d0.bit_length()-1,-1,-1) %}
+   {% if not loop.first %}ADD LR6 LR6 LR6 ;;{% endif %}
+   {% endfor %}
+   ADD LR10 LR3 LR6 ; SET LR0 CR0 ; SET LR5 CR0 ;; DEC LR5 1 ;;
+   {{number('LR8',input_stage)}} {{number('LR15',input_stage+k)}}
+   {{number('LR11',channels)}}
+   SET LR4 LR10 ; SET LR1 CR0 ;;
+   {% for bit in range(((in0_d0*in0_d1*in0_d2-1)//128).bit_length()-1,-1,-1) %}
+   {{number('LR7',128 * 2**bit)}}
+   BLT.S LR4 LR7 input_decode_bit_{{bit}} ;;
+   SUB LR4 LR4 LR7 ; {{number('LR7',2**bit)}} ADD LR1 LR1 LR7 ;;
+   input_decode_bit_{{bit}}:
+   {% endfor %}
+   SET LR6 LR4 ; SET LR3 LR1 ;;
+   {# A whole-row stride needs no per-element lane carry. #}
+   {% if rows % 128 == 0 and k <= 32 %}
+   {{number('LR7',rows // 128)}}
+   {% for chunk in range(k) %}
+   {% set count = [128, channels - chunk * 128] | min %}
+   {{number('LR11',count - 1)}} SET LR5 CR0 ;; DEC LR5 1 ; LD.MULT R0 LR3 {{cr.in0}} ;;
+   {% if count > 1 %}
+   input_fast_{{chunk}}:
+   MULT.EE LR6 CR1 0 LR0 {{full}} {{source_q}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1 ; ADD LR3 LR3 LR7 ; LD.MULT R0 LR3 {{cr.in0}} ; DEC LR11 1 ; BNE LR11 CR1 input_fast_{{chunk}} ;;
+   {% endif %}
+   MULT.EE LR6 CR1 0 LR0 {{full}} {{source_q}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1{% if not loop.last %} ; ADD LR3 LR3 LR7{% endif %} ;;
+   {{gathered(tail if loop.last else full)}}
+   {% if not loop.last %}INC LR15 1 ;;{% endif %}
+   {% endfor %}
+   {% else %}
+   {{number('LR7',rows // 128)}} {{number('LR10',128)}} {{number('LR9',127)}}
+   input_decode_element:
+   SET LR4 LR6 ; SET LR1 LR3 ;;
+   LD.MULT R0 LR1 {{cr.in0}} ;;
+   MULT.EE LR4 CR1 0 LR0 {{full}} {{source_q}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1 ; DEC LR11 1 ;;
+   BEQ LR11 CR0 input_decode_last ;;
+   {% if rows // 128 %}ADD LR3 LR3 LR7 ;;{% endif %}
+   {% if rows % 128 %}
+   INC LR6 {{rows % 128}} ;; BLT.S LR6 LR10 input_decode_no_carry ;;
+   DEC LR6 128 ; INC LR3 1 ;;
+   input_decode_no_carry:
+   {% endif %}
+   BLT.S LR5 LR9 input_decode_element ;;
+   {{gathered(full)}} INC LR15 1 ; SET LR5 CR0 ;; DEC LR5 1 ; B input_decode_element ;;
+   input_decode_last:
+   {{gathered(tail)}}
+   {% endif %}
+   {% if false %}
    {# View strides are [1,4,H*W]: spatial = batch + 4*token. #}
    SET LR6 LR2 ; SET LR3 CR0 ;;
    {{number('LR7',out0_d1)}}
@@ -980,6 +1042,7 @@ row_loop:
    {% endif %}
    MULT.EE LR3 CR1 0 LR0 {{full}} {{source_q}} ; AGG.SUM.FIRST LR9 {{cr.half}}.H ; INC LR9 1 ;;
    {{gathered(tail)}}
+   {% endif %}
    {% endif %}
    {% endif %}
    {% if false %}
@@ -1237,6 +1300,7 @@ variance_loop:
 affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
+  {% if false %}
   {# Logical token rows already match the consumer's channel-lane rows. #}
   {{number('LR11',stage)}} SET LR9 LR2 ; SET LR8 CR0 ; SET LR0 CR0 ;; DEC LR9 1 ;;
   {{number('LR10',out0_d1)}}
@@ -1272,6 +1336,49 @@ affine_tail:
   {% if not loop.last %}INC LR11 1 ; INC LR8 1 ;;{% endif %}
   {% endfor %}
   BLT.S LR2 {{cr.rows}} row_loop ;;
+  HALT ;;
+  {% endif %}
+  BLT.S LR2 {{cr.rows}} row_loop ;;
+  {# Join sixteen consecutive logical rows in the consumer's packed layout. #}
+  {% macro emit_group(tag,n) %}
+  {{number('LR10',n)}}
+  SET LR5 CR0 ;; DEC LR5 1 ;;
+  pack_token_{{tag}}:
+  SET LR0 CR0 ; {{number('LR9',channels)}} LD.MULT R0 LR11 {{cr.tmp}} ;;
+  pack_element_{{tag}}:
+  ADD LR6 LR0 LR7 ; ADD LR15 LR11 {{cr.M}} ;;
+  MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR5 {{cr.half}}.H ; INC LR5 1 ; LD.MULT R1 LR15 {{cr.tmp}} ;;
+  MULT.EE LR6 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR5 {{cr.half}}.H ; ADD LR15 LR15 {{cr.M}} ; LD.MULT R1 LR15 {{cr.tmp}} ;;
+  MULT.EE LR6 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM LR5 {{cr.half}}.H ; INC LR0 1 ; DEC LR9 1 ;;
+  BLT.S LR5 LR13 pack_partial_{{tag}} ;;
+  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ; SET LR5 CR0 ;;
+  INC LR8 1 ; DEC LR5 1 ;;
+  pack_partial_{{tag}}:
+  BEQ LR9 CR0 pack_token_end_{{tag}} ;;
+  BLT.S LR0 LR7 pack_element_{{tag}} ;;
+  SET LR0 CR0 ; INC LR11 1 ; LD.MULT R0 LR11 {{cr.tmp}} ; B pack_element_{{tag}} ;;
+  pack_token_end_{{tag}}:
+  INC LR11 1 ; DEC LR10 1 ;; BNE LR10 CR0 pack_token_{{tag}} ;;
+  {% if n*channels % 128 %}
+  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.outtail}}.{% if n == 16 %}L{% else %}H{% endif %} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+  INC LR8 1 ;;
+  {% endif %}
+  {% for pad in range((16*channels+127)//128 - (n*channels+127)//128) %}
+  ACTIVATE.QUANTIZE identity CR0.L {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+  INC LR8 1 ;;
+  {% endfor %}
+  {% endmacro %}
+  SET LR8 CR0 ; SET LR2 CR0 ;;
+  {{number('LR11',stage)}} {{number('LR7',128)}} {{number('LR13',127)}} {{number('LR4',out0_d0)}}
+  packed_output_batch_actual:
+  {% if out0_d1 // 16 %}
+  {{number('LR14',out0_d1 // 16)}}
+  packed_output_group_actual:
+  {{emit_group('full_actual',16)}}
+  DEC LR14 1 ;; BNE LR14 CR0 packed_output_group_actual ;;
+  {% endif %}
+  {% if out0_d1 % 16 %}{{emit_group('tail_actual',out0_d1 % 16)}}{% endif %}
+  DEC LR4 1 ;; BNE LR4 CR0 packed_output_batch_actual ;;
   HALT ;;
   {% if false %}
   {# Transpose normalized residual planes into the consumer's 64-token tiles. #}
