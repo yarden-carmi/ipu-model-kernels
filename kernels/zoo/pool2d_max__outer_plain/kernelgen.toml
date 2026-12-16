@@ -12,4 +12,4 @@ rows = [0, 1]
 [layout.out0]
 lanes = 2
 rows = [0, 1]
-pack = "min(2, max(1, 128 // d2))"
+pack = "d1"

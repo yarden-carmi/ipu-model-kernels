@@ -106,32 +106,23 @@ ynext:
     INC LR6 1 ; DEC LR14 1 ;;
     BNZ LR14 ytap ;;
 {% endif %}
-    BEQ LR4 {{ cr.xend }} rowtail ; INC.MODP2 LR5 CR1 7 ;;
+    INC.MODP2 LR5 CR1 7 ; BEQ LR4 {{ cr.xend }} rowtail ;;
     BNZ LR5 advance ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     INC LR2 1 ;;
 advance:
     INC LR4 {{ stride }} ; ADD LR8 LR8 {{ cr.xstep }} ; B pixel ;;
 rowtail:
-{% if out0_d2 <= 64 %}
     INC LR3 1 ;;
-    BLT.S LR3 {{ cr.rows }} packed_continue ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_tail }}.{% if out0_d1 % 2 %}H{% else %}L{% endif %} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    INC LR2 1 ; B plane_done ;;
-packed_continue:
-    SET LR6 LR3 ;;
-    INC.MODP2 LR6 CR0 1 ;;
-    BNZ LR6 packed_next ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; SET LR5 CR0 ;;
-    INC LR2 1 ; INC LR0 {{ stride }} ; B row ;;
-packed_next:
-    INC LR0 {{ stride }} ; B row ;;
-plane_done:
-{% else %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    INC LR2 1 ; INC LR3 1 ; SET LR5 CR0 ;;
+    BNZ LR5 row_partial ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ;;
+row_partial:
     INC LR0 {{ stride }} ; BLT.S LR3 {{ cr.rows }} row ;;
-{% endif %}
+    BEQ LR5 CR0 plane_done ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
+    INC LR2 1 ;;
+plane_done:
     INC LR15 1 ; ADD LR1 LR1 {{ cr.plane }} ;;
     BLT.S LR15 {{ cr.planes }} plane ;;
     HALT ;;
