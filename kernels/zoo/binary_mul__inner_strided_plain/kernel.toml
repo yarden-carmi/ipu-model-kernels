@@ -1,25 +1,43 @@
 [kernel]
-op = "binary_mul"
+op = "binary_mul_row__binary_add_none"
 formats = ["e2"]
 
-[params.broadcast]
+[params.s0_broadcast]
 type = "str"
 choices = ["row"]
 default = "row"
-[params.inner]
+[params.s0_inner]
 type = "int"
-min = 64
-max = 64
-default = 64
-[params.op]
+min = 32
+max = 32
+default = 32
+[params.s0_numel]
+type = "int"
+min = 288
+max = 288
+default = 288
+[params.s0_op]
 type = "str"
 choices = ["mul"]
 default = "mul"
-[params.numel]
+[params.s1_broadcast]
+type = "str"
+choices = ["none"]
+default = "none"
+[params.s1_inner]
 type = "int"
-min = 64
-max = 8192
-default = 256
+min = 0
+max = 0
+default = 0
+[params.s1_numel]
+type = "int"
+min = 288
+max = 288
+default = 288
+[params.s1_op]
+type = "str"
+choices = ["add"]
+default = "add"
 [params.in0_d0]
 type = "int"
 min = 1
@@ -32,10 +50,9 @@ max = 1
 default = 1
 [params.in0_d2]
 type = "int"
-min = 64
-max = 8192
-multiple_of = 64
-default = 512
+min = 576
+max = 576
+default = 576
 [params.in1_d0]
 type = "int"
 min = 1
@@ -53,9 +70,49 @@ max = 1
 default = 1
 [params.in1_d3]
 type = "int"
-min = 64
-max = 64
-default = 64
+min = 32
+max = 32
+default = 32
+[params.in2_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in2_d1]
+type = "int"
+min = 9
+max = 9
+default = 9
+[params.in2_d2]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in2_d3]
+type = "int"
+min = 32
+max = 32
+default = 32
+[params.in3_d0]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in3_d1]
+type = "int"
+min = 9
+max = 9
+default = 9
+[params.in3_d2]
+type = "int"
+min = 1
+max = 1
+default = 1
+[params.in3_d3]
+type = "int"
+min = 32
+max = 32
+default = 32
 [params.out0_d0]
 type = "int"
 min = 1
@@ -63,9 +120,9 @@ max = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
-max = 512
-default = 4
+min = 9
+max = 9
+default = 9
 [params.out0_d2]
 type = "int"
 min = 1
@@ -73,33 +130,46 @@ max = 1
 default = 1
 [params.out0_d3]
 type = "int"
-min = 64
-max = 64
-default = 64
+min = 32
+max = 32
+default = 32
+[params.out0_d4]
+type = "int"
+min = 2
+max = 2
+default = 2
 
 [derived]
-half = "ds(inner)"
-one = "1"
-nb = "out0_d1"
+tail = "ds(128)"
+otail = "ds(32)"
 
 [inputs.in0]
-shape = ["ceil(in0_d0 * in0_d1 * in0_d2 / 128)", 128]
+shape = ["in0_d0 * in0_d1 * ceil(in0_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["1", 128]
+shape = [1, 128]
+range = [-2, 2]
+[inputs.in2]
+shape = ["in2_d0 * in2_d1 * in2_d2", 128]
+range = [-2, 2]
+[inputs.in3]
+shape = ["in3_d0 * in3_d1 * in3_d2", 128]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2", 128]
-
-[cases.default]
+shape = ["out0_d0 * out0_d1 * out0_d2 * out0_d4", 128]
 
 [abi]
 in0 = "CR2"
-in1 = "CR6"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-inner = "CR12"
-half = "CR14"
-one = "CR13"
-nb = "CR8"
+in1 = "CR3"
+in2 = "CR4"
+in3 = "CR5"
+out0 = "CR6"
+qf_in0 = "CR7"
+qf_in1 = "CR8"
+qf_in2 = "CR9"
+qf_in3 = "CR10"
+qf_out0 = "CR11"
+tail = "CR12"
+otail = "CR13"
+
+[cases.default]
