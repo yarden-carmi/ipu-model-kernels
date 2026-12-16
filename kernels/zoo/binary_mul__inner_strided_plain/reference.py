@@ -62,12 +62,12 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.mul.Tensor(module.reinject_norm, _v(ins[0], [1, 1, 256], [262144, 256, 1], 261888))
+    r0 = aten.mul.Tensor(module.op0_const0, _v(ins[0], [1, 512, 768], [1572864, 3072, 1], 0))
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1, 256])}
+    return {"out0": _out(op0, [1, 512, 768])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    # reinject_norm is one scalar: a row of 128 copies, read as the multiplicand row
-    return {"reinject": torch.full((1, 128), float(module.reinject_norm))}
+    # op0_const0 is one scalar: a row of 128 copies, read as the multiplicand row
+    return {"reinject": torch.full((1, 128), float(module.op0_const0))}
