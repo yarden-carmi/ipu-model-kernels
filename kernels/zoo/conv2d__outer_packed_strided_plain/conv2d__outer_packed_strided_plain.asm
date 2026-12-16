@@ -1,11 +1,11 @@
 {% set full = cr.full ~ '.L' %}
 {% set qi = cr.qf_in0 ~ '.L' %}
-{% set chunks = (cin + 127) // 128 %}
+{% set chunks = (cin + 31) // 32 %}
 {% set depthwise = cin == cout == groups %}
 {% set planar = false %}
 {% set packed = false %}
 {% set paired = packed and h*w % 128 == 64 and cin % 2 == 0 %}
-{% set pixel_rows = 1 %}
+{% set pixel_rows = chunks %}
 {% set unroll = depthwise and kh * kw <= 32 %}
 {% macro step(reg, n) %}
 {% for i in range(0, n|abs, 255) %}{{ 'INC' if n > 0 else 'DEC' }} {{reg}} {{[255, n|abs-i]|min}} ;;{% endfor %}
@@ -120,10 +120,7 @@ tap_x:
  {{digit('VE LR0 LR7')}} ; DEC LR14 1 ; ADD LR3 LR3 {{cr.wrap}} ; BNE LR14 CR0 channel ;;
  {% if padding %}B next_tap ;;{% endif %}
  {% else %}
- SET LR3 CR0 ; SET LR7 LR10 ; SET LR14 {{cr.channels}}.L ;;
-input_div:
- BLT.S LR7 {{cr.full}}.H input_channel ;;
- DEC LR7 64 ; INC LR3 1 ; B input_div ;;
+ SET LR3 LR10 ; SET LR7 CR0 ; SET LR14 {{cr.channels}}.L ;;
 input_channel:
  LD.MULT R0 LR3 {{cr.in0}} ;;
 channel:
@@ -131,8 +128,9 @@ channel:
  {{digit('VE LR0 LR7')}} ;;
  {{digit('VE LR0 LR7')}} ; DEC LR14 1 ;;
  BEQ LR14 CR0 next_tap ;;
- {{step('LR3', (in0_d1 + 63) // 64)}}
- B input_channel ;;
+ INC LR7 1 ;;
+  BLT.S LR7 {{cr.full}}.H channel ;;
+ SET LR7 CR0 ; INC LR3 1 ; B input_channel ;;
  {% endif %}
  {% if padding %}
  {% if depthwise %}B next_tap ;;{% endif %}
