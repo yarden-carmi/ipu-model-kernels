@@ -4,7 +4,7 @@ chain_out = ["out0"]
 notes = "Reduce each channel's spatial rows in place, gathering channel means into the output lanes."
 [layout.in0]
 lanes = 1
-rows = [0, 2, 3]
+rows = [0, 3, 2]
 [view.in0]
 kind = "whole"
 [layout.out0]
