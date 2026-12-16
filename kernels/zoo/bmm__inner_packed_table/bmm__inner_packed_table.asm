@@ -2,9 +2,10 @@
     {% for i in range(5) %}
     LD.LUT {{ i }} {{ cr.lut }} LR0 {% if i %}; INC LR0 1{% endif %} ;;
     {% endfor %}
-    SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ;;
 batch:
-    SET LR12 CR0 ; SET LR14 LR2 ; SET LR15 CR0 ;;
+    SET LR12 CR0 ; SET LR15 LR0 ;;
 pass:
     SET LR6 CR0 ; SET LR5 CR0 ; SET LR2 LR14 ;;
 row:
@@ -22,7 +23,7 @@ column:
     LD.MULT.CYCLIC LR10 {{ cr.w }} LR8 ;;
     MULT.RC.VV LR8 R0 0 LR8 {{ cr.width }}.{{ 'H' if loop.last else 'L' }} {{ cr.qf_in0 }}.L ; AGG.SUM LR5 {{ cr.width }}.{{ 'H' if loop.last else 'L' }} ; INC LR9 1 {% if not loop.last %}; LD.MULT R0 LR9 {{ cr.in0 }}{% endif %} ;;
     {% endfor %}
-    ADD LR7 LR7 {{ cr.rows }}.H ; INC LR4 1 ; INC LR5 1 ; BLT.S LR4 {{ cr.cols }} column ;;
+    ADD LR7 LR7 {{ cr.rows }}.H ; INC LR4 1 ; INC LR5 1 ; BLT.S LR4 {{ cr.cols }}.L column ;;
     ADD LR2 LR2 {{ cr.rows }}.H ; INC LR6 1 ; BLT.S LR6 {{ cr.rows }}.L row ;;
     ACTIVATE.QUANTIZE relu6 {{ cr.width }}.L {{ cr.qf_guard }}.L {{ cr.tmp }} LR12 ;;
     SET LR15 LR7 ; INC LR12 1 ; BLT.S LR12 CR1 pass ;;
@@ -48,5 +49,9 @@ column:
 sum_samples:
     MULT.RC.VV LR8 R0 0 LR8 {{ cr.width }}.L {{ cr.qf_guard }}.L ; ACC.ADD ; INC LR12 1 ; LD.MULT.CYCLIC LR12 {{ cr.tmp }} LR8 ; BLT.S LR12 LR13 sum_samples ;;
     ACTIVATE.QUANTIZE identity {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
-    INC LR1 1 ; INC LR3 1 ; BLT.S LR3 {{ cr.groups }}.L batch ;;
+    INC LR1 1 ; INC LR3 1 ; ADD LR0 LR0 {{ cr.groups }}.H ;;
+    ADD LR0 LR0 {{ cr.groups }}.H ;;
+    BLT.S LR0 {{ cr.tail }}.H batch ;;
+    SET LR0 CR0 ; ADD LR14 LR14 {{ cr.cols }}.H ;;
+    BLT.S LR3 {{ cr.groups }}.L batch ;;
     HALT ;;
