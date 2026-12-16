@@ -41,35 +41,28 @@ max = 65535
 default = 256
 
 [derived]
-KI = "ceil(in0_d2 / 128) + 4"
-KO = "ceil(out0_d2 / 128)"
-kchm1 = "KO - 1"
-kchm2 = "KO - 2"
-groups = "out0_d0 * out0_d1"
-last_group = "groups - 1"
-plane_rows = "groups * KO"
-last_row = "plane_rows - 1"
+KI = "ceil(in0_d2 / 128)"
+plane_step = "in0_d1 * KI"
+one = "ds(1)"
 full = "ds(128)"
-tail = "ds(min(out0_d2, 128))"
+tail = "ds((out0_d1 - 1) % 128 + 1)"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * KI", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["plane_rows", 128]
+shape = ["out0_d0", "out0_d2", "ceil(out0_d1 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-last_row = "CR6"
-full = "CR8"
-tail = "CR7"
-kchm1 = "CR9"
-groups = "CR10"
-last_group = "CR11"
-kchm2 = "CR12"
+KI = "CR6"
+plane_step = "CR7"
+one = "CR8"
+full = "CR9"
+tail = "CR10"
 
 [cases.default]
 numel = 96
