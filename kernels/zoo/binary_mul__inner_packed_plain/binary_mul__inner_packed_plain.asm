@@ -1,18 +1,28 @@
 {% macro act() %}ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {% endmacro %}
-    # in0 rows in memory order (batch, row d2, chan d1), one 128-lane row each; out0 has the same order.
-    # in1 row d2 sits in R0 for the whole channel loop (broadcast over d1).
-    SET LR0 CR0 ; SET LR10 CR0 ; SET LR15 CR0 ;;
-batch:
-    SET LR1 CR0 ; SET LR11 CR0 ;;
-row:
-    LD.MULT R0 LR1 {{ cr.in1 }} ; SET LR12 CR0 ;;
-chan:
-    LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR15 ;;
-    MULT.RC.VV LR15 R0 0 LR15 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
-    {{ act() }}{{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR0 ; INC LR12 1 ;;
-    BLT.S LR12 {{ cr.chans }} chan ; INC LR0 1 ;;
-    INC LR1 1 ; INC LR11 1 ;;
-    BLT.S LR11 {{ cr.rows }} row ;;
-    INC LR10 1 ;;
-    BLT.S LR10 {{ cr.batches }} batch ;;
+{% set coeff = 'CR1' if in0_d3 == 32 else cr.scale %}
+{% if in0_d2 % (4 if in0_d2 >= 4 else in0_d2) == 0 and (in0_d3 * (4 if in0_d2 >= 4 else in0_d2)) % 128 == 0 %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    LD.MULT R0 LR0 {{ cr.in0 }} ; DEC LR1 1 ;;
+stream:
+    MULT.VE LR0 {{ coeff }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.endrow }} stream ;;
     HALT ;;
+{% else %}
+    SET LR0 CR0 ; SET LR1 CR0 ;;
+    SET LR4 CR0 ;;
+group:
+    SET LR3 CR0 ;;
+    BEQ LR3 {{ cr.nfull }} tail ;;
+chunk:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.VE LR0 {{ coeff }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    {{ act() }}{{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ; INC LR3 1 ;;
+    BLT.S LR3 {{ cr.nfull }} chunk ;;
+tail:
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.VE LR0 {{ coeff }} 0 LR0 {{ cr.tail }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+    {{ act() }}{{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ;;
+    BLT.S LR4 {{ cr.groupsm1 }} group ; INC LR4 1 ;;
+    HALT ;;
+{% endif %}
