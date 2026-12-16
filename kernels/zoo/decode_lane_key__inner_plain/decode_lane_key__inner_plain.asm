@@ -1,0 +1,31 @@
+    SET LR0 CR0 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
+    MULT.EE LR0 {{ cr.gain }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB.FIRST ; LD.MULT R0 LR0 {{ cr.thresholds }} ;;
+    MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.qf_in1 }}.L {{ cr.tmp }} LR0 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
+    MULT.EE LR0 {{ cr.gain }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR0 {{ cr.thresholds }} ;;
+    MULT.VE LR0 {{ cr.gain }} 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.SUB ;;
+    ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.qf_in1 }}.L {{ cr.gate }} LR0 ; LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR0 {{ cr.gate }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ;;
+    ACTIVATE.QUANTIZE relu6 {{ cr.full }}.L {{ cr.qf_in1 }}.L {{ cr.tmp }} LR0 ;;
+    LD.MULT R0 LR0 {{ cr.tmp }} ;;
+    SET LR5 CR0 ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.SUB.FIRST ; LD.MULT R0 LR0 {{ cr.thresholds }} ; INC LR5 62 ;;
+    MULT.EE LR5 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ;;
+    ACTIVATE.QUANTIZE relu {{ cr.full }}.L {{ cr.qf_in1 }}.L {{ cr.gate }} LR0 ;;
+    SET LR1 CR0 ;;
+row:
+    SET LR2 LR1 ; SET LR3 CR0 ;;
+    LD.MULT R0 LR0 {{ cr.gate }} ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in1 }} LR0 ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ;;
+token:
+    ADD LR2 LR2 {{ cr.rows }} ; INC LR3 1 ;;
+    LD.MULT.CYCLIC LR2 {{ cr.in1 }} LR0 ;;
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ;;
+    ADD LR4 LR3 CR1 ;;
+    BLT.S LR4 {{ cr.tokens }} token ;;
+    ACTIVATE.QUANTIZE identity {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+    INC LR1 1 ;;
+    BLT.S LR1 {{ cr.rows }} row ;;
+    HALT ;;
