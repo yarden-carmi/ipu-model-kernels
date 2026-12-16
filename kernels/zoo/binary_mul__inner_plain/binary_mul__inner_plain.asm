@@ -1,10 +1,24 @@
-    SET LR14 CR0 ; SET LR15 CR0 ; SET LR5 CR0 ;;
-    SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
-    LD.MULT R0 LR14 {{ cr.in0 }} ; SET LR9 CR0 ; SET LR4 CR0 ; DEC LR8 1 ;;
-iloop:
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR5 ; INC LR4 1 ;;
-gloop:
-    MULT.RC.VE LR5 LR7 0 LR15 {{ cr.all }}.L {{ cr.qf_in1 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.in1 }} LR5 ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.all }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR8 ; INC LR8 1 ; INC LR4 1 ; INC LR9 1 ; BLT.S LR9 {{ cr.gm1 }} gloop ;;
-    INC LR7 1 ; SET LR9 CR0 ; SET LR4 CR0 ; BLT.S LR7 {{ cr.icm1 }} iloop ;;
+{% macro row(ds) %}
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ ds }} {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ;;
+{% endmacro %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ; BEQ {{ cr.ds_pair }}.L {{ cr.ds_pair }}.H dense ;;
+group:
+    SET LR3 CR1 ; BEQ {{ cr.chunks }} CR1 tail ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ; SET LR4 LR1 ; INC LR4 1 ;;
+chunk:
+    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; LD.MULT R0 LR4 {{ cr.in0 }} ; INC LR4 1 ; INC LR1 1 ; INC LR3 1 ; BLT.S LR3 {{ cr.chunks }} chunk ;;
+tail:
+    {{ row(cr.ds_pair ~ '.L') }}
+    INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.groups }} group ;;
+    HALT ;;
+dense:
+    LD.MULT R0 LR0 {{ cr.in0 }} ; BEQ LR1 {{ cr.last_row }} single ;;
+    DEC LR1 1 ;;
+loop:
+    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.penultimate }} loop ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.ds_pair }}.H {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds_pair }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR1 ; INC LR1 1 ;;
+    HALT ;;
+single:
+    {{ row(cr.ds_pair ~ '.H') }}
     HALT ;;
