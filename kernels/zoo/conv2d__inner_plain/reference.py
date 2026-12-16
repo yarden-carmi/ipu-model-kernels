@@ -181,7 +181,8 @@ def fold(module, **params):
         rstep = torch.exp2(rexp - 6)
         rh = residual.sign() * (residual.abs() / rstep + 0.5).floor().clamp(max=63) * rstep
         mask = torch.zeros((1 + kh * kw * cin,), dtype=torch.bool, device=raw.device)
-        mask[1:] = (torch.arange(kh * cin * kw, device=raw.device) % kw) % 2 == 0
+        positions = torch.arange(kh * cin * kw, device=raw.device) % kw
+        mask[1:] = positions % 4 == 0
         triple = torch.stack((high, rh, residual-rh), dim=-2)
         all_digits = torch.cat((digits, digits.new_zeros((*digits.shape[:-2], 1, 128))), dim=-2)
         all_digits[:, mask] = triple[:, mask]
@@ -206,7 +207,7 @@ def fold(module, **params):
     unit = torch.exp2(exp - 6)
     hi = embedding.sign() * (embedding.abs() / unit + 0.5).floor().clamp(max=63) * unit
     tokens = torch.stack((hi, embedding - hi), dim=1).reshape(-1, 128)
-    spare = 0 if extra else blocks * kh * cin * ((kw + 1) // 2)
+    spare = blocks * kh * cin * (((kw + 1) // 2) - ((kw + 3) // 4)) if extra else blocks * kh * cin * ((kw + 1) // 2)
     return {'weights': torch.cat((tokens, rows, rows.new_zeros((1 + spare, 128))))}
 
 def previous_fold(module, **params):
