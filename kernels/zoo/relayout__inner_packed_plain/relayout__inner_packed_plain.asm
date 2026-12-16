@@ -1,11 +1,22 @@
-{# Each output group packs up to nine image rows. The two layouts have
-   the same lane axis; split only where an input or output row ends. #}
 {% set H = in0_d2 %}
 {% set W = in0_d3 %}
 {% set P = [H, 128 // W] | min %}
 {% set Q = [H, 9] | min %}
 {% set G = (H + P - 1) // P %}
-{% set OR = ((Q * W + 1023) // 1024) * 8 %}
+{% set OR = ((Q * W + 255) // 256) * 2 %}
+{% if H <= P and H <= Q %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR8 CR0 ;;
+    DEC LR1 1 ;;
+fast_plane:
+    LD.MULT R0 LR0 {{cr.in0}} ;;
+    MULT.VE LR15 CR1 0 LR15 {{cr.lasttail}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; INC LR0 1 ;;
+    ACTIVATE.QUANTIZE identity {{cr.lasttail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ;;
+{% for r in range(OR - 1) %}
+    ACTIVATE.QUANTIZE identity {{cr.zero}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ;;
+{% endfor %}
+    INC LR8 1 ; BLT.S LR8 LR14 fast_plane ;;
+    HALT ;;
+{% else %}
 {% set state = namespace(row = -1) %}
 {% macro segment(g, r, y, lo, hi) %}
 {% set ir = y // P %}
@@ -55,3 +66,4 @@ plane:
 {% endfor %}
     INC LR2 {{G}} ; INC LR8 1 ; BLT.S LR8 LR14 plane ;;
     HALT ;;
+{% endif %}

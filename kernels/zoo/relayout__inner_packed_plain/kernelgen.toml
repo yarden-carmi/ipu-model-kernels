@@ -14,4 +14,4 @@ kind = "whole"
 lanes = 3
 rows = [0, 1, 2]
 pack = "min(d2, 9)"
-pad = "(-d3 * min(d2, 9)) % 1024"
+pad = "(-d3 * min(d2, 9)) % 256"

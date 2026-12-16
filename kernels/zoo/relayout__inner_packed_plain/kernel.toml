@@ -1,12 +1,12 @@
 [kernel]
 op = "relayout"
-formats = ["e2"]
+formats = ["e1"]
 
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 147456
+default = 10240
 [params.in0_d0]
 type = "int"
 min = 1
@@ -16,17 +16,17 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 120
+default = 160
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 14
+default = 8
 [params.in0_d3]
 type = "int"
 min = 1
-max = 65535
-default = 14
+max = 128
+default = 8
 [params.out0_d0]
 type = "int"
 min = 1
@@ -36,31 +36,22 @@ default = 1
 type = "int"
 min = 1
 max = 65535
-default = 120
+default = 160
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65535
-default = 14
+default = 8
 [params.out0_d3]
 type = "int"
 min = 1
-max = 65535
-default = 14
+max = 128
+default = 8
 
 [derived]
-N = "in0_d0"
-C = "in0_d1"
-H = "in0_d2"
-W = "in0_d3"
-P = "min(in0_d2, 128 // in0_d3)"
-G = "ceil(in0_d2 / P)"
-K = "ceil(in0_d1 / 128)"
-lastcnt = "in0_d1 - 128 * ((in0_d1 - 1) // 128)"
+planes = "in0_d0 * in0_d1 - 1"
 one = "ds(1)"
 full = "ds(128)"
-tail = "ds(lastcnt)"
-planes = "in0_d0 * in0_d1 - 1"
 outtail = "ds((min(in0_d2, 9) * in0_d3 - 1) % 128 + 1)"
 lasttail = "ds((((in0_d2 - 1) % min(in0_d2, 9) + 1) * in0_d3 - 1) % 128 + 1)"
 zero = "ds(0)"
@@ -69,7 +60,7 @@ zero = "ds(0)"
 shape = ["in0_d0", "in0_d1", "ceil(in0_d2 / min(in0_d2, 128 // in0_d3))", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / min(out0_d2, 9))", "ceil(out0_d3 * min(out0_d2, 9) / 1024) * 1024"]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / min(out0_d2, 9))", "ceil(out0_d3 * min(out0_d2, 9) / 256) * 256"]
 
 [cases.default]
 
@@ -78,7 +69,6 @@ in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-tail = "CR6"
 full = "CR8"
 one = "CR10"
 planes = "LR14"
