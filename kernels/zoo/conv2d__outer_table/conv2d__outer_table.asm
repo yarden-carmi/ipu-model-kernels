@@ -478,7 +478,7 @@ out_stored:
     BLT.S LR8 LR7 out_x ;;
     B packed_output_begin ;;
 {% macro packed_direct(tag, pixels) %}
-{% for row in range((4 * cout + 127) // 128) %}
+{% for row in range((pixels * cout + 127) // 128) %}
     MULT.EE LR0 CR0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ; SET LR7 CR0 ;;
     DEC LR7 1 ;;
 {% set ns = namespace(pos=row*128) %}
@@ -499,7 +499,7 @@ direct_{{tag}}_{{row}}_{{j}}:
 {% set ns.pos = ns.pos + count %}
 {% endif %}
 {% endfor %}
-    ACTIVATE.QUANTIZE identity {{ds if (row + 1)*128 <= pixels*cout else cr.window_end ~ '.H' if row*128 >= pixels*cout else cr.one_ds ~ '.H' if pixels == 4 else cr.tapstep ~ '.H'}} {{oq}} {{cr.out0}} LR4 ;;
+    ACTIVATE.QUANTIZE identity {{ds if (row + 1)*128 <= pixels*cout else cr.window_end ~ '.H' if row*128 >= pixels*cout else cr.one_ds ~ '.H' if pixels == 4 else cr.data_sizes ~ '.H'}} {{oq}} {{cr.out0}} LR4 ;;
     INC LR4 1 ;;
 {% endfor %}
     {{number('LR11', pixels * stage_digits * ob * out0_d3)}}
@@ -509,15 +509,10 @@ packed_output_begin:
     SET LR2 CR0 ; SET LR4 CR0 ; SET LR8 CR0 ;;
 packed_direct_x:
     SET LR9 LR2 ;;
-{% if out0_d2 // 4 %}
-    {{number('LR14', out0_d2 // 4)}}
+    {{number('LR14', out0_d2)}}
 packed_direct_y:
-    {{packed_direct('full', 4)}}
+    {{packed_direct('full', 1)}}
     DEC LR14 1 ; BNE LR14 CR1 packed_direct_y ;;
-{% endif %}
-{% if out0_d2 % 4 %}
-    {{packed_direct('tail', out0_d2 % 4)}}
-{% endif %}
     {{number('LR11', stage_digits * ob)}}
     ADD LR2 LR2 LR11 ; INC LR8 1 ;;
     {{number('LR11', out0_d3)}}
