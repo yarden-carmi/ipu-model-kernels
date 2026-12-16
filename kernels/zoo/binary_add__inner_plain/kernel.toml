@@ -1,14 +1,14 @@
 [kernel]
 op = "binary_add"
-formats = ["e3"]
+formats = ["e2"]
 
 [params.broadcast]
 type = "str"
-choices = ["none", "scalar", "row"]
-default = "row"
+choices = ["none"]
+default = "none"
 [params.const]
 type = "int"
-min = 0
+min = 1
 max = 1
 default = 1
 [params.op]
@@ -19,12 +19,12 @@ default = "add"
 type = "int"
 min = 0
 max = 2147483647
-default = 2
+default = 0
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 1024
+default = 696576
 [params.in0_d0]
 type = "int"
 min = 1
@@ -34,17 +34,12 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 512
+default = 1814
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 2
-[params.in0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 64
+default = 384
 [params.out0_d0]
 type = "int"
 min = 1
@@ -54,40 +49,28 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 512
+default = 1814
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 2
-[params.out0_d3]
-type = "int"
-min = 1
-max = 65536
-default = 64
+default = 384
 
 [derived]
-chunks = "ceil(in0_d3 / 128)"
-rows = "in0_d0 * in0_d1 * in0_d2 * chunks"
-last_row = "rows - 1"
-penultimate_row = "max(0, rows - 2)"
-tail = "ds(min(128, in0_d3))"
-group_end = "max(0, in0_d2 // 9 - 1)"
-channel_end = "in0_d0 * in0_d1 - 1"
-indices0 = "50462976"
-indices1 = "117835012"
-empty = "ds(0)"
+chunks = "ceil(in0_d2 / 128)"
+rows = "in0_d0 * in0_d1 * chunks"
+penultimate = "max(0, rows - 2)"
+tail = "ds(in0_d2 - (chunks - 1) * 128)"
+chunk_end = "max(0, chunks - 2)"
 
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["in0_d0", "in0_d1", "chunks * 128"]
 range = [-2, 2]
 [inputs.operand]
-shape = ["max(rows, out0_d0 * out0_d1 * ceil(out0_d2 / 9) * ceil(9 * out0_d3 / 128))", 128]
+shape = ["in0_d0", "in0_d1", "chunks * 128"]
 range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ceil(out0_d2 / 9) * ceil(9 * out0_d3 / 128)", 128]
-[scratch.scratch]
-shape = [2, 128]
+shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -96,13 +79,8 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_operand = "CR6"
 qf_out0 = "CR7"
+penultimate = "CR8"
 tail = "CR10"
-empty = "CR11"
-group_end = "CR9"
-channel_end = "CR8"
-indices0 = "CR12"
-indices1 = "CR13"
-scratch = "CR14"
+chunk_end = "CR9"
 
 [cases.default]
-broadcast = "row"
