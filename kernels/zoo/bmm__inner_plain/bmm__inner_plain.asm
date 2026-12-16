@@ -1,3 +1,37 @@
+{% if n == 64 and k > 128 and k <= 4096 and k % 128 != 2 %}
+    SET LR15 CR0 ; SET LR0 CR0 ; SET LR1 CR0 ;;
+    INC LR15 128 ; SET LR13 CR0 ; SET LR14 CR0 ;;
+    DEC LR13 1 ;;
+opt_group:
+    SET LR2 LR1 ; SET LR3 CR0 ; SET LR4 {{ cr.mh }}.H ;;
+opt_head:
+    SET LR5 {{ cr.mh }}.L ;;
+opt_row:
+    SET LR9 LR2 ; LD.MULT R0 LR0 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ;;
+    MULT.VE LR14 CR0 0 LR14 {{ cr.ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+{% for c in range((k+127)//128) %}
+    {% set length = [128, k-c*128] | min %}
+    SET LR11 CR0 ; SET LR12 CR0 ;;
+    DEC LR11 1 ; INC LR12 {{ length-3 if length > 2 else 0 }} ;;
+    {% if length > 1 %}
+opt_loop_{{ c }}:
+    MULT.RC.VE LR3 LR11 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ; INC LR11 1 ; ADD LR9 LR9 {{ cr.stride }}.L ; BLT.S LR11 LR12 opt_loop_{{ c }} ;;
+    {% endif %}
+    MULT.RC.VE LR3 LR11 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR11 1 ; INC LR0 1 {% if not loop.last %}; LD.MULT R0 LR0 {{ cr.in0 }} {% endif %};;
+    {% if not loop.last %}
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ; ADD LR9 LR9 {{ cr.stride }}.L ;;
+    {% endif %}
+{% endfor %}
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; INC LR13 1 ; DEC LR5 1 ; BGT.S LR5 CR1 opt_row ;;
+    DEC LR4 1 ; ADD LR3 LR3 {{ cr.n }} ; BEQ LR4 CR1 opt_next_group ;;
+    BLT.S LR3 LR15 opt_head ;;
+    DEC LR3 128 ; INC LR2 1 ; B opt_head ;;
+opt_next_group:
+    ADD LR1 LR1 {{ cr.group_rows }} ;;
+    BNE LR1 {{ cr.all_group_rows }} opt_group ;;
+    HALT ;;
+{% else %}
 {# Each A row supplies 128 successive K scalars. Stream B vectors into
    the cyclic register, loading a second row only for a straddling tile. #}
     SET LR15 CR0 ; SET LR0 CR0 ; SET LR1 CR0 ;;
@@ -6,9 +40,6 @@ group:
     SET LR2 LR1 ; SET LR3 CR0 ; SET LR4 {{ cr.mh }}.H ;;
 head:
     SET LR5 {{ cr.mh }}.L ;;
-{% if n == 64 and k > 128 and k <= 4096 and k % 128 != 1 %}
-    DEC LR13 1 ; B short64_row ;;
-{% endif %}
     BNE {{ cr.k_config }}.H CR0 aligned_head ;;
     ADD LR7 LR3 {{ cr.n }} ;;
     BGT.S LR7 LR15 row ;;
@@ -120,27 +151,5 @@ fast_inner:
     MULT.RC.VE LR3 LR8 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; INC LR13 1 ; DEC LR5 1 ; LD.MULT R0 LR0 {{ cr.in0 }} ; B fast_row ;;
 fast_last:
     MULT.RC.VE LR3 LR8 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; INC LR13 1 ;;
-    INC LR13 1 ; B finish_head ;;
-
-{% if n == 64 and k > 128 and k <= 4096 and k % 128 != 1 %}
-{# Full chunks have fixed trip counts; avoid recalculating their bounds. #}
-{% macro fixed_chunk(i, count) %}
-    LD.MULT R0 LR8 {{ cr.in0 }} ; SET LR11 CR0 ;;
-    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ; DEC LR11 1 ; INC LR8 1 ;;
-    MULT.RC.VE LR3 LR11 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD{{ '.FIRST' if i == 0 else '' }} ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ; INC LR11 1 ; ADD LR9 LR9 {{ cr.stride }}.L ;;
-{% if count > 2 %}
-    SET LR12 CR0 ;;
-    INC LR12 {{ count - 3 }} ;;
-fixed_loop_{{ i }}:
-    MULT.RC.VE LR3 LR11 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR14 ; INC LR11 1 ; ADD LR9 LR9 {{ cr.stride }}.L ; BLT.S LR11 LR12 fixed_loop_{{ i }} ;;
-{% endif %}
-    MULT.RC.VE LR3 LR11 0 LR14 {{ cr.ds }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; INC LR11 1 ; ADD LR9 LR9 {{ cr.stride }}.L ;;
-{% endmacro %}
-short64_row:
-    SET LR8 LR0 ; SET LR9 LR2 ;;
-{% for i in range((k + 127) // 128) %}
-    {{ fixed_chunk(i, [128, k - i * 128] | min) }}
-{% endfor %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.ds }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR13 ; ADD LR0 LR0 {{ cr.stride }}.H ; DEC LR5 1 ; INC LR13 1 ; BGT.S LR5 CR1 short64_row ;;
     INC LR13 1 ; B finish_head ;;
 {% endif %}
