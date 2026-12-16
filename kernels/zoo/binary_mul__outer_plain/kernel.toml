@@ -33,7 +33,7 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 2147483647
+max = 128
 default = 2
 [params.in0_d2]
 type = "int"
@@ -53,7 +53,7 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 2147483647
+max = 128
 default = 1
 [params.out0_d2]
 type = "int"
@@ -68,26 +68,27 @@ default = 80
 
 [derived]
 rows = "out0_d0 * out0_d2 * out0_d3"
-ds80 = "ds(128)"
-ds1 = "ds(1)"
-# 7.0 = 1.75 * 2^2 as an NX8 MULT constant: value 0x60, scale 0x81 (127+2), fe 1.
-k7 = "0x00018160"
+ds_lanes = "ds(out0_d1)"
+lastk = "out0_d0 * out0_d2 * out0_d3 - 3"
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d3", "in0_d2", "in0_d1"]
+shape = ["in0_d0", "in0_d2", "in0_d3", "in0_d1"]
 range = [-2.0, 2.0]
+[inputs.alpha]
+shape = [128]
+range = [1.0, 1.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d3", "out0_d2", "out0_d1"]
+shape = ["out0_d0", "out0_d2", "out0_d3", "out0_d1"]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-k7 = "CR6"
-ds80 = "CR7"
+alpha = "CR6"
+ds_lanes = "CR7"
 rows = "CR8"
-ds1 = "CR9"
+lastk = "CR9"
 
 [cases.default]
 in0_d1 = 2
