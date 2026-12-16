@@ -49,11 +49,25 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 128, 256], [32768, 256, 1], 0), _v(ins[1], [1, 128, 256], [32768, 256, 1], 0))
+    r0 = aten.add.Tensor(_v(ins[0], [1, 1814, 384], [696576, 384, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 128, 256])}
+    return {"out0": _out(op0, [1, 1814, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    return {}
+    n, c, h = (params[f"in0_d{i}"] for i in range(3))
+    if hasattr(module, "op0_const0"):
+        operand = torch.as_tensor(module.op0_const0, dtype=torch.float32).expand(n, c, h)
+    else:
+        beta = torch.as_tensor(module.static_beta, dtype=torch.float32).reshape(-1)
+        operand = beta[:h].reshape(1, 1, h).expand(n, c, h)
+    packed = torch.nn.functional.pad(operand.reshape(n * c, h), (0, (-h) % 128))
+    flat = packed.reshape(-1, 128)
+    masks = torch.zeros((flat.shape[0], 128), dtype=torch.uint8)
+    for lane in range(128):
+        masks[:, lane // 8] |= (flat[:, lane] != 0).to(torch.uint8) << (lane % 8)
+    masks[:, 112:128] = 255
+    exponent, mantissa = ((masks >> 5) & 3).double(), (masks & 31).double()
+    decoded = torch.where(exponent < 3, (1 + mantissa / 32) * torch.exp2(-exponent), mantissa / 128)
+    return {"operand": flat, "masks": torch.where(masks >= 128, -decoded, decoded)}
