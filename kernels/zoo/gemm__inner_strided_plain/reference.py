@@ -62,31 +62,17 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 4096, 512], [2097152, 1, 4096], 0), module.weight, module.bias)
+    r0 = aten.linear.default(_v(ins[0], [1, 16384, 256], [4194304, 1, 16384], 0), module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 4096, 128])}
+    return {"out0": _out(op0, [1, 16384, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Fold the output scale into linear parameters, then split into radix-16 planes."""
-    k, n = int(params["k"]), int(params["n"])
-    weight = module.weight.detach().reshape(n, k)
-    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
-    if False:
-        chunks = (k + 127) // 128
-        data = torch.cat((bias.repeat(128), torch.nn.functional.pad(weight.reshape(-1), (0, chunks * 128 - k)), weight.new_ones(128))).reshape(-1, 128)
-        return {"w": torch.nn.functional.pad(data, (0, 0, 0, k + 2 - data.shape[0]))}
-    if n == 1:
-        chunks = (k + 127) // 128
-        w = torch.nn.functional.pad(weight, (0, chunks * 128 - k)).reshape(n, chunks, 128)
-        b = torch.nn.functional.pad(bias[:, None], (0, 127)).unsqueeze(1)
-        data = torch.cat((b, w), dim=1).reshape(-1, 128)
-        total = max(n * (chunks + 1), ((n + 127) // 128) * (k + 1)) + 1
-        return {"w": torch.nn.functional.pad(data, (0, 0, 0, total - data.shape[0]))}
-    data = torch.cat((bias[:, None], weight), dim=1)
-    rows = torch.nn.functional.pad(data, (0, 0, 0, (-n) % 128))
-    rows = rows.reshape(-1, 128, k + 1).transpose(1, 2)
-    rows = rows.reshape(-1, 128)
-    total = ((n + 127) // 128) * (k + 1) + 1
-    return {"w": torch.nn.functional.pad(rows, (0, 0, 0, total - rows.shape[0]))}
+    n, k = int(params['n']), int(params['k'])
+    tiles = (n + 127) // 128
+    w = module.weight.new_zeros((tiles * 128, k + 1))
+    w[:n, 1:] = module.weight.reshape(n, k)
+    if params['bias']:
+        w[:n, 0] = module.bias.reshape(n)
+    return {'w': w.reshape(tiles, 128, k + 1).transpose(1, 2).reshape(-1, 128).cpu().numpy(), 'b': module.weight.new_zeros((tiles, 128)).cpu().numpy()}
