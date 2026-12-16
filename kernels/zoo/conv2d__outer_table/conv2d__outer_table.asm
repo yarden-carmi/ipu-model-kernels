@@ -346,7 +346,7 @@ ky:
 {% endif %}
 {% if full_window %}
     BLT.S LR6 CR0 edge_x ;;
-    BGE.S LR6 {{cr.window_end}}{{'.L' if out0_d3 == 14 else ''}} edge_x ; LD.MULT R0 LR9 {{cr.weights}} ;;
+    BGE.S LR6 {{cr.window_end}}.L edge_x ; LD.MULT R0 LR9 {{cr.weights}} ;;
     {{horizontal_window()}}
 edge_x:
 {% endif %}
