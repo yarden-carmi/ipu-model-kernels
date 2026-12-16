@@ -477,7 +477,7 @@ out_stored:
     {{number('LR7', out0_d3)}}
     BLT.S LR8 LR7 out_x ;;
     B packed_output_begin ;;
-{% macro packed_direct(tag, pixels) %}
+{% macro packed_direct(tag, pixels, xstep) %}
 {% for row in range((pixels * cout + 127) // 128) %}
     MULT.EE LR0 CR0 0 LR0 {{ds}} {{iq}} ; ACC.ADD.FIRST ; SET LR7 CR0 ;;
     DEC LR7 1 ;;
@@ -502,21 +502,21 @@ direct_{{tag}}_{{row}}_{{j}}:
     ACTIVATE.QUANTIZE identity {{ds if (row + 1)*128 <= pixels*cout else cr.window_end ~ '.H' if row*128 >= pixels*cout else cr.one_ds ~ '.H' if pixels == 4 else cr.data_sizes ~ '.H'}} {{oq}} {{cr.out0}} LR4 ;;
     INC LR4 1 ;;
 {% endfor %}
-    {{number('LR11', pixels * stage_digits * ob * out0_d3)}}
+    {{number('LR11', xstep)}}
     ADD LR9 LR9 LR11 ;;
 {% endmacro %}
 packed_output_begin:
     SET LR2 CR0 ; SET LR4 CR0 ; SET LR8 CR0 ;;
-packed_direct_x:
-    SET LR9 LR2 ;;
-    {{number('LR14', out0_d2)}}
 packed_direct_y:
-    {{packed_direct('full', 1)}}
-    DEC LR14 1 ; BNE LR14 CR1 packed_direct_y ;;
-    {{number('LR11', stage_digits * ob)}}
+    SET LR9 LR2 ;;
+    {{number('LR14', out0_d3)}}
+packed_direct_x:
+    {{packed_direct('full', 1, stage_digits * ob)}}
+    DEC LR14 1 ; BNE LR14 CR1 packed_direct_x ;;
+    {{number('LR11', stage_digits * ob * out0_d3)}}
     ADD LR2 LR2 LR11 ; INC LR8 1 ;;
-    {{number('LR11', out0_d3)}}
-    BLT.S LR8 LR11 packed_direct_x ;;
+    {{number('LR11', out0_d2)}}
+    BLT.S LR8 LR11 packed_direct_y ;;
     HALT ;;
 {% if false %}
     SET LR4 CR0 ; SET LR9 CR0 ;;
