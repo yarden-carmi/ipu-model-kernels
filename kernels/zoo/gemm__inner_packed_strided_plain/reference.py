@@ -58,15 +58,18 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    """Per 128-channel tile: its bias row, then one row per k (the channels on the lanes), then a zero row."""
+    """Place the bias before the contiguous K tiles for each channel."""
     k, n = int(params["k"]), int(params["n"])
     weight = module.weight.detach()
     if tuple(weight.shape) == (k, n) and (k != n or (params["bias"] and params["m"] == 1) or params["m"] == 512):
         weight = weight.transpose(0, 1).contiguous()
-    weight = weight.reshape(n, k).double()
-    tiles = n // 128
-    bias = module.bias.detach().double().reshape(n) if params["bias"] else weight.new_zeros(n)
-    dots = weight.t().reshape(k, tiles, 128).permute(1, 0, 2)
-    bias = bias.reshape(tiles, 1, 128)
-    rows = torch.cat((bias, dots), dim=1).reshape(-1, 128)
-    return {"w": torch.cat((rows, rows.new_zeros(1, 128))).float()}
+    weight = weight.reshape(n, k)
+    bias = module.bias.detach().reshape(n) if params["bias"] else weight.new_zeros(n)
+    d1, d2, d3 = (params[f"in0_d{i}"] for i in (1, 2, 3))
+    pack = 128 // d3
+    width = 128 if 128 % d3 == 0 and d2 % pack == 0 and d1 % pack == 0 else d3
+    packed = torch.nn.functional.pad(weight, (0, (-k) % width)).reshape(n, -1, width)
+    packed = torch.nn.functional.pad(packed, (0, 128 - width))
+    bias_row = torch.nn.functional.pad(bias[:, None], (0, 127))[:, None, :]
+    return {"w": torch.cat((bias_row, packed), dim=1)
+            .reshape(-1, 128)}
