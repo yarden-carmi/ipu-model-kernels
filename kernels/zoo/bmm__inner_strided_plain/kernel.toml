@@ -1,18 +1,23 @@
 [kernel]
-op = "bmm"
+op = "bmm__binary_mul_scalar"
 formats = ["e2"]
 
 [params]
-b = {type="int", min=1, max=2147483647, default=12}
-k = {type="int", min=1, max=2147483647, default=32}
-m = {type="int", min=1, max=32767, default=256}
-n = {type="int", min=1, max=4194176, default=256}
+s0_b = {type="int", min=1, max=2147483647, default=12}
+s0_k = {type="int", min=64, max=64, default=64}
+s0_m = {type="int", min=1, max=32767, default=256}
+s0_n = {type="int", min=1, max=4194176, default=256}
+s1_broadcast = {type="str", choices=["scalar"], default="scalar"}
+s1_const = {type="int", min=1, max=1, default=1}
+s1_inner = {type="int", min=0, max=2147483647, default=0}
+s1_numel = {type="int", min=1, max=2147483647, default=18000000}
+s1_op = {type="str", choices=["mul"], default="mul"}
 in0_d0 = {type="int", min=1, max=2147483647, default=1}
 in0_d1 = {type="int", min=1, max=2147483647, default=256}
-in0_d2 = {type="int", min=1, max=4194176, default=384}
+in0_d2 = {type="int", min=128, max=4194176, multiple_of=128, default=384}
 in1_d0 = {type="int", min=1, max=2147483647, default=1}
 in1_d1 = {type="int", min=1, max=4194176, default=256}
-in1_d2 = {type="int", min=1, max=2147483647, default=384}
+in1_d2 = {type="int", min=128, max=2147483647, multiple_of=128, default=384}
 out0_d0 = {type="int", min=1, max=2147483647, default=1}
 out0_d1 = {type="int", min=1, max=32767, default=12}
 out0_d2 = {type="int", min=1, max=2147483647, default=256}
@@ -27,46 +32,46 @@ shape = ["in1_d0", "in1_d1", "ceil(in1_d2/128)*128"]
 range = [-1, 1]
 
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/64)", "128"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3/128)*128"]
 
-[scratch.packed]
-shape = ["b*n", 128]
+[scratch.tmp]
+shape = [2, 128]
 
 [derived]
-k_tail16 = "k%16"
+up = "constant(0, 143, 1, 1)"
+down = "constant(0, 111, 1, 1)"
+ds = "ds(64) + ds(128)*65536"
+tail = "ds((s0_n-1)%128+1)"
+k_tail16 = "s0_k%16"
 fast_k = "64"
-dsfull = "ds(64) + ds((n-1)%64+1)*65536"
-outds = "ds(64) + ds((n-1)%64+1)*65536"
-dotds = "ds(k)"
-brows = "ceil(in1_d2/128)"
+dsfull = "ds(128) + ds((s0_n-1)%128+1)*65536"
 arows = "ceil(in0_d2/128)"
-rowsteps = "arows + 65536*brows"
-tiles = "ceil(n/128)"
-features = "out0_d1*k"
+tiles = "ceil(s0_n/128)"
+features = "out0_d1*s0_k"
 agap = "min(1,in0_d0-1)*in0_d1*arows-features//128"
-bgap = "min(1,in1_d0-1)*in1_d1*ceil(in1_d2/128)-features//128"
+bgap = "(min(1,in1_d0-1)*in1_d2-features)*tiles"
 
 [abi]
 in0 = "CR2"
 in1 = "CR3"
 out0 = "CR4"
-b = "CR5"
-k = "CR6"
-m = "CR7"
-n = "CR8"
-rowsteps = "CR9"
-outds = "CR10"
-qf_in0 = "CR11"
-qf_in1 = "CR12"
-qf_out0 = "CR13"
-dotds = "CR14"
-packed = "CR15"
+tmp = "CR5"
+s0_m = "CR6"
+s0_n = "CR7"
+s0_b = "CR8"
+ds = "CR9"
+qf_in0 = "CR10"
+qf_out0 = "CR11"
+tail = "CR12"
+qf_in1 = "CR13"
+up = "CR14"
+down = "CR15"
 
 [cases.default]
-b = 12
-k = 32
-m = 256
-n = 256
+s0_b = 12
+s0_k = 64
+s0_m = 256
+s0_n = 256
 in0_d0 = 1
 in0_d1 = 256
 in0_d2 = 384
