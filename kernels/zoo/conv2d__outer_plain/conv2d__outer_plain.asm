@@ -121,18 +121,19 @@ tap_x:
  {% if padding %}B next_tap ;;{% endif %}
  {% else %}
  SET LR3 LR10 ; SET LR7 CR0 ; SET LR14 {{cr.channels}}.L ;;
-load_channel_row:
+input_channel:
  LD.MULT R0 LR3 {{cr.in0}} ;;
 channel:
  {{digit('VE LR0 LR7')}} ;;
  {{digit('VE LR0 LR7')}} ;;
- {{digit('VE LR0 LR7')}} ; INC LR7 1 ; DEC LR14 1 ;;
+ {{digit('VE LR0 LR7')}} ; DEC LR14 1 ;;
  BEQ LR14 CR0 next_tap ;;
- DEC LR7 128 ;;
- BLT.S LR7 CR0 channel_restore ;;
- SET LR7 CR0 ; INC LR3 1 ; B load_channel_row ;;
-channel_restore:
- INC LR7 128 ; B channel ;;
+ INC LR7 1 ;;
+  DEC LR7 128 ;;
+  BLT.S LR7 CR0 channel_restore ;;
+  SET LR7 CR0 ; INC LR3 1 ; B input_channel ;;
+ channel_restore:
+  INC LR7 128 ; B channel ;;
  {% endif %}
  {% if padding %}
  {% if depthwise %}B next_tap ;;{% endif %}
