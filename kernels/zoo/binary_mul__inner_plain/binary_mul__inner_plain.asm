@@ -1,20 +1,15 @@
-{% macro row(ds) %}
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR6 ;;
-    LD.MULT R0 LR1 {{ cr.in1 }} ; SET LR4 LR1 ;;
-    MULT.RC.VV LR6 R0 0 LR15 {{ ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR1 1 ;;
-{% endmacro %}
-    SET LR1 CR0 ; SET LR7 CR0 ; SET LR6 CR0 ;;
-    SET LR15 CR0 ;;
-group:
-    SET LR3 CR0 ;;
-    BLT.S LR3 {{ cr.full }} fullrow ;;
-    BLT.S LR3 {{ cr.rows }} tailrow ;;
-fullrow:
-    LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR6 ;;
-    LD.MULT R0 LR1 {{ cr.in1 }} ; SET LR4 LR1 ;;
-    MULT.RC.VV LR6 R0 0 LR15 {{ cr.full_ds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full_ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR4 ; INC LR1 1 ; INC LR3 1 ; BLT.S LR3 {{ cr.fullm1 }} fullrow ;;
-tailrow:
-    {{ row(cr.tail) }}
-    INC LR7 1 ;;
-    BLT.S LR7 {{ cr.groups }} group ;;
+{% set full = cr.ds_pair ~ '.L' %}
+{% set qi = cr.qf_in0 ~ '.L' %}
+{% set qo = cr.qf_out0 ~ '.L' %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR3 CR0 ;;
+    SET LR8 CR0 ; SET LR12 CR13 ; SET LR13 CR13 ;;
+    DEC LR3 1 ;;
+    LD.MULT.CYCLIC LR8 {{ cr.scale }} LR8 ;;
+    LD.MULT R0 LR1 {{ cr.in0 }} ;;
+outer:
+    SET LR14 CR13 ; SET LR15 CR13 ; SET LR2 CR0 ;;
+row:
+    MULT.RC.VV LR8 R0 0 LR8 {{ full }} {{ qi }} ; ACC.RESHAPE LRD12 LRD14 0 ;;
+    ADDBI LRD14 2 ; LD.MULT R0 LR1 {{ cr.in0 }} ; INC LR1 1 ; INC LR2 1 ; BLT.S LR2 {{ cr.c63 }} row ;;
+    ACTIVATE.QUANTIZE identity {{ full }} {{ qo }} {{ cr.out0 }} LR3 ; INC LR3 1 ; INC LR0 1 ; BLT.S LR0 {{ cr.outrowsm1 }} outer ;;
     HALT ;;
