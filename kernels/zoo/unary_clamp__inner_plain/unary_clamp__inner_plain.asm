@@ -25,5 +25,8 @@ loop:
 {% for i in range((in0_d3 + 127) // 128) %}
 {{ row(cr.last_ds ~ '.L' if loop.last else cr.active_full ~ '.L') }}
 {% endfor %}
+{% for i in range(((out0_d3 + 639) // 128) - (in0_d3 + 127) // 128) %}
+ACTIVATE.QUANTIZE identity {{ cr.active_full }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ;;
+{% endfor %}
 BLT.S LR2 LR12 loop ;;
 HALT ;;
