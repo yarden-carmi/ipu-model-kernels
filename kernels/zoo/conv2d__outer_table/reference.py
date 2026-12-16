@@ -53,13 +53,13 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op0_weight, None, [1, 1], [2, 2], [1, 1], 144)
+    r0 = aten.conv2d.default(_v(ins[0], [1, 160, 8, 8], [10240, 64, 8, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 144, 14, 14], [28224, 196, 14, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.batch_norm.default(_v(op0, [1, 160, 8, 8], [10240, 64, 8, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.hardswish_.default(_v(op1, [1, 144, 14, 14], [28224, 196, 14, 1], 0))
+    r0 = aten.silu_.default(_v(op1, [1, 160, 8, 8], [10240, 64, 8, 1], 0))
     op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 144, 14, 14])}
+    return {"out0": _out(op2, [1, 160, 8, 8])}
 # ---- end of the frozen reference ----
 
 
@@ -398,13 +398,12 @@ def fold(module, **params):
         parts.append(digit)
         residual = residual - digit
     short_sweep = depthwise and blocks == 1 and params['stride'] == 1 and params['out0_d2'] >= 14
-    samples = 32
+    samples = 64
     factor = 1.0
     clamp = (-60.0 if cout == 1 else -7.75) if params['act_out0'] == 'sigmoid' else -7.875 * factor if params['act_out0'] == 'silu' else -3.75
     correction = 1/256 if factor == 4 else 0
     header = [clamp, -(samples-1)*factor/(32*samples) - correction, factor/(16*samples), 1/samples, -1]
     rows = np.concatenate((np.broadcast_to(np.array(header)[:, None], (5, 128)),
-                           np.stack(parts, axis=2).reshape(-1, 128), np.full((1, 128), -2.0**-70),
-                           np.broadcast_to(np.array([2.0**100, 2.0**30, 1/6])[:, None], (3, 128))))
+                           np.stack(parts, axis=2).reshape(-1, 128), np.full((1, 128), -2.0**-70)))
 
     return {'weights': rows}
