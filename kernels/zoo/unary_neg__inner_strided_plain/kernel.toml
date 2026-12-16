@@ -14,7 +14,7 @@ default = 16384
 [params.in0_d0]
 type = "int"
 min = 1
-max = 1048576
+max = 1
 default = 1
 [params.in0_d1]
 type = "int"
@@ -23,18 +23,20 @@ max = 1048576
 default = 128
 [params.in0_d2]
 type = "int"
-min = 1
+min = 128
 max = 1048576
+multiple_of = 128
 default = 512
 [params.out0_d0]
 type = "int"
 min = 1
-max = 1048576
+max = 1
 default = 1
 [params.out0_d1]
 type = "int"
-min = 1
-max = 1048576
+min = 2
+max = 8
+multiple_of = 2
 default = 4
 [params.out0_d2]
 type = "int"
@@ -43,8 +45,8 @@ max = 1048576
 default = 128
 [params.out0_d3]
 type = "int"
-min = 1
-max = 1048576
+min = 64
+max = 64
 default = 64
 
 [inputs.in0]
@@ -54,15 +56,14 @@ shape = [1, 128]
 [inputs.posB]
 shape = [1, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 2) * out0_d3 / 64", 128]
+shape = ["out0_d0 * out0_d1 * out0_d2", 128]
 
 [derived]
 full = "ds(128)"
-k480 = "480"
-nit = "out0_d0 * out0_d2 * ceil(out0_d1 / 2) * out0_d3 / 64"
+half = "ds(64)"
 nin = "ceil(in0_d2 / 128)"
-noutq = "ceil(out0_d1 / (128 / out0_d3))"
 ntok = "out0_d0 * out0_d2"
+npair = "out0_d1 / 2"
 
 [abi]
 in0 = "CR2"
@@ -72,9 +73,9 @@ out0 = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR11"
 full = "CR12"
-nit = "CR5"
+half = "CR14"
 ntok = "CR8"
-noutq = "CR13"
+npair = "CR13"
 nin = "CR15"
 
 [cases.default]
