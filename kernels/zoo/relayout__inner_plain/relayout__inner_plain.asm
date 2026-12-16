@@ -25,19 +25,15 @@ chunk:
  MULT.VE LR2 CR1 0 LR2 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; LD.MULT R0 LR0 {{cr.in0}} ; ACTIVATE.QUANTIZE identity {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR0 1 ; INC LR1 1 ; INC LR7 1 ; BLT.S LR7 LR5 chunk ;;
  {% endif %}
  {% endif %}
- MULT.VE LR2 CR1 0 LR2 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ;;
+ MULT.VE LR2 CR1 0 LR2 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{cr.full}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 {% if in0_d2 % 128 %}; LD.MULT R0 LR0 {{cr.in0}} ; INC LR0 1{% endif %} ;;
  {% endif %}
  {% if in0_d2 % 128 %}
- LD.MULT R0 LR0 {{cr.in0}} ; INC LR0 1 ;;
+ {% if not in0_d2 // 128 %}LD.MULT R0 LR0 {{cr.in0}} ; INC LR0 1 ;;{% endif %}
  MULT.VE LR2 CR1 0 LR2 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{cr.tail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ;;
  {% endif %}
- INC LR0 4 ; INC LR6 1 ; BLT.S LR6 LR3 row ;;
- {% set zeros = ((16 - in0_d1 % 16) % 16 * in0_d2) // 128 %}
- {% if in0_d1 == 1 %}{% set zeros = (16 * in0_d2 + 127) // 128 - (in0_d2 + 127) // 128 %}{% endif %}
- {% if zeros %}
- {{number('LR5', zeros - 1)}}
- SET LR7 CR0 ;;
-zero:
- MULT.VE LR2 CR0 0 LR2 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{cr.zero}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ; INC LR7 1 ; BLT.S LR7 LR5 zero ;;
+ {% if ((in0_d2 + 127) // 128) % 2 %}
+ MULT.VE LR2 CR0 0 LR2 {{cr.full}}.L {{cr.qf_in0}}.L ; ACC.ADD.FIRST ; ACTIVATE.QUANTIZE identity {{cr.zero}}.L {{cr.qf_out0}}.L {{cr.out0}} LR1 ; INC LR1 1 ; INC LR6 1 ; BLT.S LR6 LR3 row ;;
+ {% else %}
+ INC LR6 1 ; BLT.S LR6 LR3 row ;;
  {% endif %}
  HALT ;;
