@@ -140,4 +140,4 @@ def reference(module, *ins, _round=None, **params):
 
 
 def fold(module, **params):
-    return {"one": torch.ones((1, 128))}
+    return {}

@@ -45,27 +45,28 @@ default = 224
 
 [derived]
 in0_d3 = "1"
+in1chunks = "ceil(in1_d2 / 128)"
 inrows = "in0_d0 * in0_d2 * in0_d3 * ceil(in0_d1 / 128)"
 outrows = "out0_d0 * out0_d2 * ceil(out0_d1 / 128)"
 full = "halves(ds(128), ds(1))"
-gain = "constant(0, 191, 1, 1)"
+gain = "constant(0, 254, 1, 1)"
+gain_low = "constant(0, 191, 1, 1)"
 chunks = "ceil(out0_d1 / 128)"
 last = "out0_d1 - (chunks - 1) * 128"
 tail = "ds(last)"
 width = "out0_d0 * out0_d2"
+batchadvance = "(in1_d1 - 1) * ceil(in1_d2 / 128) + 1"
 factors = "halves(out0_d1 / in0_d2, out0_d2 / in0_d3)"
 chunkstep = "128 / (out0_d1 / in0_d2) * in0_d3 * ceil(in0_d1 / 128)"
 
 [inputs.in0]
 shape = ["inrows", 128]
 [inputs.in1]
-shape = ["outrows", 128]
-[inputs.one]
-shape = [1, 128]
+shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
 [inputs.lut_exp2]
 shape = [5, 128]
 [scratch.work]
-shape = [131, 128]
+shape = [134, 128]
 [outputs.out0]
 shape = ["outrows", 128]
 [cases.default]
@@ -82,7 +83,10 @@ qf_in1 = "CR9"
 qf_out0 = "CR10"
 width = "CR11"
 chunks = "CR12"
-one = "CR13"
+out0_d1 = "CR13"
 tail = "CR14"
-lut_exp2 = "CR15"
-chunkstep = "LR11"
+lut_exp2 = "LR15"
+gain_low = "CR15"
+out0_d2 = "LR11"
+in1chunks = "LR12"
+out0_d0 = "LR13"
