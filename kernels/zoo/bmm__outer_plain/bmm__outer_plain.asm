@@ -1,45 +1,42 @@
-{# A is lane-major in M; B holds K lanes. Stream K scalars from B. #}
-{% macro chunk(tag, count, first) %}
-    LD.MULT R0 LR15 {{ cr.in1 }} ; SET LR7 CR0 ; SET LR8 LR3 ;;
-    LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR11 ; DEC LR7 1 ;;
-    {% if count > 1 %}
-    MULT.RC.VE LR11 LR7 0 LR11 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first else '' }} ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR11 ; ADD LR8 LR8 {{ cr.krows }} ; INC LR7 1 ;;
-    {% if count > 2 %}
-    SET LR13 CR0 ;; INC LR13 {{ count-3 }} ;;
-{{ tag }}:
-    MULT.RC.VE LR11 LR7 0 LR11 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{ cr.in0 }} LR11 ; ADD LR8 LR8 {{ cr.krows }} ; INC LR7 1 ; BLT.S LR7 LR13 {{ tag }} ;;
-    {% endif %}
-    {% endif %}
-    MULT.RC.VE LR11 LR7 0 LR11 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD{{ '.FIRST' if first and count == 1 else '' }} ; ADD LR3 LR8 {{ cr.krows }} ; INC LR15 1 ; INC LR7 1 ;;
-{% endmacro %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
-    SET LR9 CR0 ; SET LR11 CR0 ;;
-batch:
-    SET LR4 CR0 ; SET LR5 LR1 ;;
-column:
-    SET LR6 CR0 ;;
-tile:
-    ADD LR3 LR0 LR6 ; SET LR15 LR5 ;;
-    {% if k > 128 %}
-    {{ chunk('initial',128,true) }}
-    {% if k//128 > 1 %}
-    SET LR14 CR0 ;; INC LR14 {{ k//128-1 }} ;;
-middle:
-    {{ chunk('full',128,false) }}
-    DEC LR14 1 ; BNE LR14 CR1 middle ;;
-    {% endif %}
-    {% if k%128 %}{{ chunk('partial',k%128,false) }}{% endif %}
-    {% else %}
-    {{ chunk('initial',k,true) }}
-    {% endif %}
-    {% if m % 128 and m > 128 %}
-    BEQ LR6 {{ cr.limits }}.L last ;;
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ; B stored ;;
+    SET LR3 CR0 ; SET LR14 CR0 ; SET LR15 CR0 ;;
+    INC LR14 128 ;;
+group:
+    SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
+row:
+    SET LR7 CR0 ; ADD LR12 LR1 LR6 ; SET LR13 LR2 ;;
+    SET LR11 CR0 ;;
+head:
+    SET LR8 LR12 ; SET LR9 LR13 ; SET LR10 {{ cr.k }} ;;
+    LD.MULT R0 LR8 {{ cr.in0 }} ;;
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR15 ;;
+    BEQ LR10 CR1 only_one ;;
+    MULT.RC.VE LR11 LR5 0 LR15 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; ADD LR8 LR8 {{ cr.steps }}.L ; ADD LR9 LR9 {{ cr.steps }}.H ; DEC LR10 1 ; LD.MULT R0 LR8 {{ cr.in0 }} ;;
+inner:
+    LD.MULT.CYCLIC LR9 {{ cr.in1 }} LR15 ; BEQ LR10 CR1 last ;;
+    MULT.RC.VE LR11 LR5 0 LR15 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; ADD LR8 LR8 {{ cr.steps }}.L ; ADD LR9 LR9 {{ cr.steps }}.H ; DEC LR10 1 ; LD.MULT R0 LR8 {{ cr.in0 }} ; B inner ;;
 last:
-    {% endif %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tails }}.H {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    {% if m % 128 and m > 128 %}stored:{% endif %}
-    INC LR2 1 ; INC LR6 1 ; BLT.S LR6 {{ cr.limits }}.L tile ;;
-    ADD LR5 LR5 {{ cr.bstep }} ; INC LR4 1 ; BLT.S LR4 {{ cr.limits }}.H column ;;
-    ADD LR0 LR0 {{ cr.batcharows }} ; ADD LR1 LR1 {{ cr.batchbrows }} ; INC LR9 1 ; BLT.S LR9 {{ cr.totalbatch }} batch ;;
+    MULT.RC.VE LR11 LR5 0 LR15 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; B finish ;;
+only_one:
+    MULT.RC.VE LR11 LR5 0 LR15 {{ cr.outds }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ;;
+finish:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.outds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR3 ; INC LR7 1 ;;
+    INC LR3 1 ; BEQ LR7 {{ cr.groupheads }}.H next_row ;;
+    ADD LR12 LR12 {{ cr.ahead }} ; ADD LR11 LR11 {{ cr.n }} ;;
+    BLT.S LR11 LR14 head ;;
+    DEC LR11 128 ; INC LR13 1 ; B head ;;
+next_row:
+    INC LR4 1 ; INC LR5 1 ;;
+    BEQ LR4 {{ cr.m }} next_group ;;
+    BLT.S LR5 LR14 row ;;
+    SET LR5 CR0 ; INC LR6 1 ; B row ;;
+next_group:
+    INC LR0 1 ; ADD LR2 LR2 {{ cr.bgroup }} ;;
+    BEQ LR0 {{ cr.groupheads }}.L done ;;
+    {% for i in range(1) %}SET LR7 {{ cr.groupheads }}.H ;{% endfor %}
+    B advance_group ;;
+advance_group:
+    ADD LR1 LR1 {{ cr.ahead }} ; DEC LR7 1 ; BGT.S LR7 CR1 advance_group ;;
+    B group ;;
+done:
     HALT ;;
