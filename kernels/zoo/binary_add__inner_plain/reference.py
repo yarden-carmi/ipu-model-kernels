@@ -49,14 +49,26 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 12, 128, 128], [196608, 16384, 128, 1], 0), module.op0_const0)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 1814, 384], [696576, 384, 1], 0), module.op0_const0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 12, 128, 128])}
+    return {"out0": _out(op0, [1, 1814, 384])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
-    operand = module.op0_const0.expand(n, c, h, w)
-    operand = torch.nn.functional.pad(operand, (0, (-w) % 128))
-    return {"operand": operand.contiguous().reshape(-1, 128)}
+    n, c, h = (params[f"in0_d{i}"] for i in range(3))
+    if hasattr(module, "op0_const0"):
+        beta = torch.as_tensor(module.op0_const0, dtype=torch.float32)
+    else:
+        beta = torch.as_tensor(module.static_beta, dtype=torch.float32)
+    operand = beta.reshape(-1) if beta.numel() == n * c * h else beta
+    operand = operand.reshape(n, c, h) if operand.numel() == n * c * h else operand.expand(n, c, h)
+    packed = torch.nn.functional.pad(operand.reshape(n * c, h), (0, (-h) % 128))
+    flat = packed.reshape(-1, 128)
+    masks = torch.zeros((flat.shape[0], 128), dtype=torch.uint8)
+    for lane in range(128):
+        masks[:, lane // 8] |= (flat[:, lane] != 0).to(torch.uint8) << (lane % 8)
+    masks[:, 112:128] = 255
+    exponent, mantissa = ((masks >> 5) & 3).double(), (masks & 31).double()
+    decoded = torch.where(exponent < 3, (1 + mantissa / 32) * torch.exp2(-exponent), mantissa / 128)
+    return {"operand": flat, "masks": torch.where(masks >= 128, -decoded, decoded)}
