@@ -18,14 +18,6 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-default = 4
-[params.in0_d2]
-type = "int"
-min = 1
-default = 1
-[params.in0_d3]
-type = "int"
-min = 1
 max = 4096
 default = 512
 [params.out0_d0]
@@ -33,14 +25,6 @@ type = "int"
 min = 1
 default = 1
 [params.out0_d1]
-type = "int"
-min = 1
-default = 4
-[params.out0_d2]
-type = "int"
-min = 1
-default = 1
-[params.out0_d3]
 type = "int"
 min = 1
 max = 4096
@@ -53,19 +37,19 @@ gather_limit = "125"
 M = "rows * chunks - 1"
 tiny = "constant(0, 90, 1, 0)"
 full = "ds(128) + ds(1) * 65536"
-tail = "ds(n - (chunks - 1) * 128) + ds(out0_d2 - (ceil(out0_d2 / 128) - 1) * 128) * 65536"
+tail = "ds(n - (chunks - 1) * 128) + ds(out0_d1 - (ceil(out0_d1 / 128) - 1) * 128) * 65536"
 scratch_qf = "56 + 88 * 65536"
 zero_ds = "ds(0) + 344 * 65536"
 
 [inputs.in0]
-shape = ["in0_d0 * in0_d1 * in0_d2 * ceil(in0_d3 / 128)", 128]
+shape = ["in0_d0 * ceil(in0_d1 / 128)", 128]
 range = [-2, 2]
 [inputs.lut_exp2]
 shape = [5, 128]
 [inputs.lut_reciprocal]
 shape = [5, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d3 * ceil(out0_d2 / 128)", 128]
+shape = ["out0_d0 * ceil(out0_d1 / 128)", 128]
 [scratch.tmp]
 shape = [8, 128]
 [scratch.roots]
