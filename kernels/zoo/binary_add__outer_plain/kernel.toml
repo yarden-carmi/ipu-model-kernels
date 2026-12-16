@@ -70,10 +70,7 @@ default = 2
 chunks = "ceil(in0_d1 / 128)"
 rows = "in0_d0 * in0_d2 * in0_d3 * chunks"
 last_row = "rows - 1"
-penultimate_row = "halves(rows - 2, ds(min(2 * in0_d2, 128)))"
 tail = "ds(min(in0_d1, 128))"
-planes = "halves(in0_d0 * in0_d1 - 1, ds(min(3 * in0_d2, 128)))"
-zero_ds = "ds(0)"
 
 [inputs.in0]
 shape = ["rows", 128]
@@ -93,10 +90,7 @@ qf_operand = "CR6"
 qf_out0 = "CR7"
 rows = "CR8"
 last_row = "CR9"
-penultimate_row = "CR11"
 tail = "CR10"
-planes = "CR12"
-zero_ds = "CR13"
 
 [cases.default]
 broadcast = "row"
