@@ -89,6 +89,9 @@ inrows = "in0_d0 * in0_d1 * in0_d2"
 outrows = "out0_d0 * out0_d1 * out0_d2"
 full = "ds(128)"
 half = "ds(64)"
+tail = "ds(in0_d3)"
+step = "in0_d1"
+limit = "in0_d0 * in0_d1 * in0_d2"
 [inputs.in0]
 shape = ["inrows", 128]
 range = [-2, 2]
@@ -107,4 +110,7 @@ qf_out0 = "CR7"
 full = "CR8"
 blk = "CR9"
 half = "CR12"
+tail = "CR13"
+step = "CR14"
+limit = "CR15"
 [cases.default]
