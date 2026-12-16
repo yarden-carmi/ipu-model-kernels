@@ -37,7 +37,7 @@ default = 64
 [params.in0_d3]
 type = "int"
 min = 1
-default = 16
+default = 64
 [params.out0_d0]
 type = "int"
 min = 1
@@ -54,7 +54,7 @@ default = 64
 [derived]
 out0_d3 = "1"
 K = "(channels + 127) // 128"
-M = "K"
+M = "rows * K"
 view_step = "in0_d1 % in0_d2"
 view_limits = "halves(127, 128)"
 tail = "ds(channels - (K - 1) * 128) + 65536 * ds(128)"
@@ -66,7 +66,7 @@ inv_channels = "constant(0, 127 - min(1, channels//2) - min(1, channels//4) - mi
 residual_formats = "halves(qf_gamma, qf(1, 4, 8))"
 direct = "8 - min(1, max(channels - 1, 1 - channels)) - min(1, max(channels - 2, 2 - channels)) - min(1, max(channels - 4, 4 - channels)) - min(1, max(channels - 8, 8 - channels)) - min(1, max(channels - 16, 16 - channels)) - min(1, max(channels - 32, 32 - channels)) - min(1, max(channels - 64, 64 - channels)) - min(1, max(channels - 128, 128 - channels))"
 mean_scalar = "direct * inv_channels + (1 - direct) * constant(128, 127, 2, 1)"
-outtail = "halves(ds(64), ds(128))"
+outtail = "halves(ds(32), ds((out0_d1 % 4) * channels % 128))"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d2 * in0_d3 * ((in0_d1 + 127) // 128)", 128]
@@ -80,9 +80,9 @@ shape = [7, 128]
 shape = [5, 128]
 [scratch.tmp]
 # Scalar/chunk residuals and a single gathered logical row.
-shape = ["32 + 10 * K", 128]
+shape = ["32 + 10 * K + 3 * M", 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * ((out0_d2 + 127) // 128)", 128]
+shape = ["out0_d1 * ((out0_d2 + 31) // 32) * ((32 * out0_d0 + 127) // 128)", 128]
 
 [abi]
 in0 = "CR2"
