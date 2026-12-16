@@ -21,14 +21,22 @@
     {% for i in range(d|abs) %}
     {{'ADD' if d > 0 else 'SUB'}} LR10 LR10 {{cr.pitch}}.H ;;
     {% endfor %}
+    {% for i in range((cin + 127) // 128) %}
+    ADD LR10 LR10 LR6 ;;
+    {% endfor %}
     SET LR11 CR0 ; LD.MULT R0 LR10 {{cr.in0}} ;;
 ic_{{b}}_{{y}}:
     LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ;;
     MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; LD.MULT.CYCLIC LR8 {{cr.weights}} LR0 ; INC LR8 1 ; BGE.S LR11 {{cr.last_ic}}.L tail_{{b}}_{{y}} ;;
     {# The residual uses the old R0, while the next channel loads into R0. #}
     MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ; INC LR11 1 ;;
-    INC LR9 1 ; BLT.S LR9 LR12 ic_{{b}}_{{y}} ;;
-    SET LR9 CR0 ; INC LR10 1 ; LD.MULT R0 LR10 {{cr.in0}} ; B ic_{{b}}_{{y}} ;;
+    INC LR9 1 ;;
+    {% if cin > 128 %}
+    BLT.S LR9 LR12 channel_ready_{{b}}_{{y}} ;;
+    SET LR9 CR0 ; INC LR10 1 ;;
+channel_ready_{{b}}_{{y}}:
+    {% endif %}
+    LD.MULT R0 LR10 {{cr.in0}} ; B ic_{{b}}_{{y}} ;;
 tail_{{b}}_{{y}}:
     MULT.RC.VE LR0 LR9 0 LR0 {{ds}} {{iq}} ; ACC.ADD ;;
     B next_{{b}}_{{y}} ;;
@@ -39,11 +47,10 @@ next_{{b}}_{{y}}:
 
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; SET LR14 CR0 ; SET LR12 CR0 ;;
-    DEC LR1 1 ; INC LR12 127 ; SET LR15 CR0 ;;
+    DEC LR1 1 ; INC LR12 128 ; SET LR15 CR0 ;;
 row:
     SET LR4 CR0 ; SET LR15 LR3 ;;
     {{adjust('LR4', -padding)}}
-    {% for i in range(padding) %}SUB LR15 LR15 {{cr.pitch}}.L ;;{% endfor %}
 pixel:
     SET LR8 CR0 ;;
     DEC LR8 1 ;;
@@ -61,7 +68,7 @@ kx_{{b}}:
 skip_x{{b}}:
     ADD LR8 LR8 {{cr.tapstep}}.H ;;
 next_x{{b}}:
-    INC LR6 1 ; ADD LR7 LR7 {{cr.pitch}}.L ; SET LR13 LR4 ;;
+    INC LR6 1 ; SET LR13 LR4 ;;
     INC LR13 {{kw}} ;;
     BLT.S LR6 LR13 kx_{{b}} ;;
     {% if ob > 1 %}
@@ -71,7 +78,6 @@ last_block:
     {% endif %}
     ACTIVATE.QUANTIZE {{act_out0}} {{ds}} {{cr.gather_limits}}.H {{cr.tmp}} LR1 ; INC LR1 1 ;;
     INC LR4 {{stride}} ;;
-    {% for i in range(stride) %}ADD LR15 LR15 {{cr.pitch}}.L ;;{% endfor %}
     BLT.S LR4 {{cr.ends}}.L pixel ;;
     {% if false %}
     {% if out0_d3 % 4 %}
@@ -84,15 +90,70 @@ last_block:
     INC LR14 {{stride}} ;;
     {% for i in range(stride) %}ADD LR3 LR3 {{cr.pitch}}.H ;;{% endfor %}
     BLT.S LR14 {{cr.ends}}.H row ;;
-    {% if true %}
+    {% if cout % 128 == 0 %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ; SET LR7 CR0 ; DEC LR1 1 ;;
+    {{adjust('LR5', out0_d2)}}
+    {{adjust('LR6', out0_d3)}}
+copy_x:
+    SET LR3 CR0 ; SET LR2 LR4 ;;
+copy_y:
+    {% for i in range(ob) %}
+    LD.MULT.CYCLIC LR2 {{cr.tmp}} LR0 ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ds}} {{cr.gather_limits}}.H ; ACC.ADD.FIRST ; INC LR2 1 ;;
+    ACTIVATE.QUANTIZE {{act_out0}} {{ds}} {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ;;
+    {% endfor %}
+    {{adjust('LR2', (out0_d3 - 1) * ob)}}
+    INC LR3 1 ;;
+    BLT.S LR3 LR5 copy_y ;;
+    {% for i in range(((-out0_d2) % 8) * ob) %}
+    ACTIVATE.QUANTIZE {{act_out0}} CR0.L {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ;;
+    {% endfor %}
+    {{adjust('LR4', ob)}}
+    INC LR7 1 ;;
+    BLT.S LR7 LR6 copy_x ;;
+    HALT ;;
+    {% elif cout == 64 %}
+    SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
+    SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
+    SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
+    SET LR9 CR0 ;;
+    DEC LR1 1 ; INC LR4 2 ;;
+    {{adjust('LR6', out0_d2)}}
+    {{adjust('LR7', out0_d3)}}
+packed_x:
+    SET LR5 CR0 ; SET LR0 LR2 ;;
+packed_y:
+    LD.MULT.CYCLIC LR0 {{cr.tmp}} LR3 ;;
+    BNE LR9 CR0 packed_second ;;
+    MULT.RC.VE LR3 CR1 0 LR3 {{ds}} {{cr.gather_limits}}.H ; ACC.STRIDE 64 off on LR3 ; INC LR9 1 ; B packed_advance ;;
+packed_second:
+    MULT.RC.VE LR3 CR1 0 LR3 {{ds}} {{cr.gather_limits}}.H ; ACC.STRIDE 64 off on LR4 ; SET LR9 CR0 ;;
+    ACTIVATE.QUANTIZE {{act_out0}} {{ds}} {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ;;
+packed_advance:
+    {{adjust('LR0', out0_d3)}}
+    INC LR5 1 ;;
+    BLT.S LR5 LR6 packed_y ;;
+    BEQ LR9 CR0 packed_next ;;
+    ACTIVATE.QUANTIZE {{act_out0}} {{cr.full}}.H {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ; SET LR9 CR0 ;;
+packed_next:
+    {% for i in range(((-out0_d2) % 8) // 2) %}
+    ACTIVATE.QUANTIZE {{act_out0}} CR0.L {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ;;
+    {% endfor %}
+    INC LR2 1 ; INC LR8 1 ;;
+    BLT.S LR8 LR7 packed_x ;;
+    HALT ;;
+    {% elif true %}
     SET LR0 CR0 ; SET LR1 CR0 ; SET LR2 CR0 ;;
     SET LR3 CR0 ; SET LR4 CR0 ; SET LR5 CR0 ;;
     SET LR6 CR0 ; SET LR7 CR0 ; SET LR8 CR0 ;;
     SET LR9 CR0 ; SET LR10 CR0 ; SET LR11 CR0 ;;
     DEC LR1 1 ; DEC LR9 1 ; INC LR10 128 ;;
-    INC LR11 6 ; SET LR14 CR0 ;;
+    {{adjust('LR11', out0_d2)}}
+    SET LR14 CR0 ;;
     SET LR12 CR0 ;;
-    {{adjust('LR12', out0_d3)}}
+    {{adjust('LR12', out0_d2)}}
     MULT.EE LR0 CR0 0 LR0 {{ds}} {{cr.gather_limits}}.H ; ACC.ADD.FIRST ;;
 transpose_x:
     SET LR4 CR0 ; SET LR5 CR0 ; SET LR6 CR0 ;;
@@ -101,13 +162,18 @@ transpose_group:
 transpose_slot:
     SET LR8 CR0 ; ADD LR0 LR2 LR5 ;;
 transpose_y:
+    {% if cout % 32 == 0 %}
+    LD.MULT R0 LR0 {{cr.tmp}} ;;
+    MULT.EE LR6 CR1 0 LR14 {{ds}} {{cr.gather_limits}}.H ; AGG.SUM.FIRST LR9 {{cr.last_ic}}.H ; INC LR9 1 ; INC LR0 {{ob}} ; INC LR8 1 ;;
+    {% else %}
     BGE.S LR4 {{cr.gather_limits}}.L transpose_zero ;;
     LD.MULT R0 LR0 {{cr.tmp}} ;;
     MULT.EE LR6 CR1 0 LR14 {{ds}} {{cr.gather_limits}}.H ; AGG.SUM.FIRST LR9 {{cr.last_ic}}.H ; INC LR9 1 ; B transpose_advance ;;
 transpose_zero:
     MULT.EE LR0 CR0 0 LR0 {{ds}} {{cr.gather_limits}}.H ; AGG.SUM.FIRST LR9 {{cr.last_ic}}.H ; INC LR9 1 ;;
 transpose_advance:
-    INC LR0 {{out0_d3 * ob}} ; INC LR8 1 ;;
+    INC LR0 {{ob}} ; INC LR8 1 ;;
+    {% endif %}
     ADD LR13 LR9 CR1 ;;
     BLT.S LR13 LR10 transpose_not_full ;;
     ACTIVATE.QUANTIZE {{act_out0}} {{ds}} {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ;;
@@ -130,7 +196,8 @@ transpose_stored:
     DEC LR9 1 ;;
 transpose_group_done:
     BLT.S LR4 {{cr.gather_limits}}.L transpose_group ;;
-    INC LR2 {{ob}} ; INC LR3 1 ;;
+    {{adjust('LR2', out0_d3 * ob)}}
+    INC LR3 1 ;;
     BLT.S LR3 LR12 transpose_x ;;
     HALT ;;
     {% elif cout == 64 %}
