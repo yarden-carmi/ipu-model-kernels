@@ -1,5 +1,5 @@
 chain = ["binary", "binary"]
-chain_in = ["in0", "in1", "in2"]
+chain_in = ["in0", "in1", "in2", "in3"]
 chain_out = ["out0"]
 [layout.in0]
 lanes = 2
@@ -16,6 +16,11 @@ lanes = 3
 rows = [0, 2, 1]
 [view.in2]
 kind = "whole"
-[layout.out0]
+[layout.in3]
 lanes = 3
 rows = [0, 2, 1]
+[view.in3]
+kind = "whole"
+[layout.out0]
+lanes = 3
+rows = [0, 2, 1, 4]
