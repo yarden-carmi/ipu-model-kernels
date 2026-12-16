@@ -24,7 +24,7 @@ max = 65535
 default = 1500
 [params.in0_d3]
 type = "int"
-min = 1
+min = 2
 max = 128
 default = 64
 [params.out0_d0]
@@ -44,25 +44,27 @@ max = 65535
 default = 1500
 [params.out0_d3]
 type = "int"
-min = 1
+min = 2
 max = 128
 default = 64
 
 [derived]
-pixel_stride = "ceil(in0_d2 / 128)"
 ds_pair = "halves(ds(128), ds(1))"
-tail_ds = "ds(in0_d3)"
-zero_ds = "ds(0)"
-full_bound = "in0_d3 - 3"
-full_chunks = "in0_d2"
-full_groups = "in0_d0 * in0_d1"
-last_batch = "in0_d3 * ceil(in0_d2 / 128)"
+out_ds = "ds(out0_d3)"
+nc = "ceil(in0_d2 / 128)"
+ncm1 = "ceil(in0_d2 / 128) - 1"
+grp = "in0_d3 * ceil(in0_d2 / 128)"
+gbound = "in0_d3 - 3"
+gm1 = "in0_d0 * in0_d1 - 1"
+d2m1 = "in0_d2 - 1"
+full = "128"
+last = "127"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d3", "ceil(in0_d2 / 128) * 128"]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / (2 - min(1, out0_d3 % 128)))", "out0_d3 * (2 - min(1, out0_d3 % 128)) + (-out0_d3 * (2 - min(1, out0_d3 % 128))) % 128 + 128 * min(1, out0_d3 % 128)"]
+shape = ["out0_d0", "out0_d1", "out0_d2", "ceil(out0_d3 / 128) * 128"]
 
 [abi]
 in0 = "CR2"
@@ -70,12 +72,14 @@ out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
 ds_pair = "CR6"
-pixel_stride = "CR7"
-full_bound = "CR8"
-full_chunks = "CR10"
-full_groups = "CR11"
-tail_ds = "CR12"
-last_batch = "CR13"
-zero_ds = "CR14"
+out_ds = "CR7"
+gbound = "CR8"
+nc = "CR9"
+ncm1 = "CR10"
+grp = "CR11"
+gm1 = "CR12"
+d2m1 = "CR13"
+full = "CR14"
+last = "CR15"
 
 [cases.default]
