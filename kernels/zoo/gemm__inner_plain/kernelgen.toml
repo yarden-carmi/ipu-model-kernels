@@ -1,4 +1,4 @@
-chain = ["gemm", "binary_mul"]
+chain = ["gemm", "binary_add", "binary_add"]
 chain_in = ["in0", "in1"]
 chain_out = ["out0"]
 
