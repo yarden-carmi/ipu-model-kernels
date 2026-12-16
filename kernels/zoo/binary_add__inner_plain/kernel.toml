@@ -19,7 +19,7 @@ default = "add"
 type = "int"
 min = 1
 max = 16777216
-default = 696576
+default = 24576
 [params.in0_d0]
 type = "int"
 min = 1
@@ -29,13 +29,12 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 1814
+default = 3
 [params.in0_d2]
 type = "int"
-min = 128
+min = 1
 max = 16384
-multiple_of = 128
-default = 384
+default = 128
 [params.in1_d0]
 type = "int"
 min = 1
@@ -45,13 +44,12 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 1814
+default = 3
 [params.in1_d2]
 type = "int"
-min = 128
+min = 1
 max = 16384
-multiple_of = 128
-default = 384
+default = 128
 [params.out0_d0]
 type = "int"
 min = 1
@@ -61,17 +59,21 @@ default = 1
 type = "int"
 min = 1
 max = 16384
-default = 1814
+default = 9
 [params.out0_d2]
 type = "int"
-min = 128
+min = 1
 max = 16384
-multiple_of = 128
-default = 384
+default = 128
 
 [derived]
-penultimate = "out0_d0 * out0_d1 * out0_d2 // 128 - 2"
 tail = "ds(128)"
+tail_last = "ds(out0_d2 % 128)"
+ngroup_m1 = "out0_d0 * out0_d1 - 1"
+nbatch = "in0_d1"
+nbatch_m1 = "in0_d1 - 1"
+rowlast = "out0_d2 - 1"
+neg1 = "-1"
 
 [inputs.in0]
 shape = ["in0_d0", "in0_d1", "in0_d2"]
@@ -89,8 +91,13 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_in1 = "CR6"
 qf_out0 = "CR7"
-penultimate = "CR8"
 tail = "CR10"
+tail_last = "CR9"
+ngroup_m1 = "CR8"
+nbatch = "CR11"
+nbatch_m1 = "CR12"
+rowlast = "CR13"
+neg1 = "CR14"
 
 [cases.default]
 formats = ["e2"]
