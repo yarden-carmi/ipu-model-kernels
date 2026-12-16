@@ -53,13 +53,11 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op0_weight, None, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.batch_norm.default(_v(op0, [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.op1_weight, module.op1_bias, module.op1_running_mean, module.op1_running_var, False, 0.1, 1e-05, True)
+    r0 = aten.relu_.default(_v(op0, [1, 128, 28, 28], [100352, 784, 28, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op1, [1, 128, 28, 28], [100352, 784, 28, 1], 0))
-    op2 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op2, [1, 128, 28, 28])}
+    return {"out0": _out(op1, [1, 128, 28, 28])}
 # ---- end of the frozen reference ----
 
 
@@ -88,6 +86,8 @@ def fold(module, **params):
     for group in range(groups):
         channels = slice(group * outputs, (group + 1) * outputs)
         taps[:, :, group * ni:(group + 1) * ni, channels] = weight[channels].permute(3, 2, 1, 0)
+    if groups == cin == cout and cin <= 128:
+        taps[:, :, 0, :] = weight[:, 0].permute(2, 1, 0)
     rows = torch.cat((bias.double().reshape(1, cout), taps.reshape(-1, cout)))
     rows = torch.nn.functional.pad(rows, (0, (-cout) % 128))
     rows = rows.reshape(rows.shape[0], -1, 128).transpose(0, 1)
