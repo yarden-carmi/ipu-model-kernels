@@ -29,7 +29,7 @@
     packed64_group:
     SET LR6 LR12 ; SET LR7 CR0 ; SET LR9 CR0 ;;
     DEC LR7 1 ;; {{number('LR10',63)}}
-    ADD LR1 LR6 {{cr.M}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
+    LD.MULT R0 LR6 {{cr.tmp}} ;;
     packed64_element:
     MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR7 {{cr.half}}.H ; INC LR7 1 ; ADD LR1 LR6 {{cr.M}} ; LD.MULT R0 LR1 {{cr.tmp}} ;;
     MULT.EE LR0 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR7 {{cr.half}}.H ; ADD LR1 LR1 {{cr.M}} ; LD.MULT R0 LR1 {{cr.tmp}} ;;
@@ -216,7 +216,6 @@
      ACTIVATE.QUANTIZE identity {{ds}} {{rq}} {{cr.tmp}} LR1 ;;
      {% endif %}
             INC LR14 1{% if advance %} ; INC LR11 1 {% if k <= 2 %}; LD.MULT R0 LR11 {{ cr.gamma }}{% endif %}{% endif %} ;;
-          {% if not advance and k <= unroll %} BLT.S LR2 {{ cr.rows }} row_loop ;;{% endif %}
 {% endmacro %}
 
 {% macro gathered(ds) %}
@@ -821,6 +820,7 @@
   SET LR2 CR0 ;;
    {{number('LR14',stage)}}
 row_loop:
+   {{number('LR14',stage)}}
  {% if false %}
  {# Decode the view's linear offset into the physical packed input layout. #}
  SET LR10 LR2 ; SET LR7 CR0 ;;
@@ -924,31 +924,19 @@ row_loop:
    strided_tail:
    {{gathered(tail)}}
    {% else %}
-   {# Decode patches [2,2,H/2,W/2] to the channel-lane spatial row. #}
+   {# View strides are [1,4,H*W]: spatial = batch + 4*token. #}
    SET LR6 LR2 ; SET LR3 CR0 ;;
-   {{number('LR7',(in0_d2//2)*(in0_d3//2)*2)}}
+   {{number('LR7',out0_d1)}}
    patch_a:
-   BLT.S LR6 LR7 patch_b_setup ;;
-   SUB LR6 LR6 LR7 ; INC LR3 {{in0_d3}} ; B patch_a ;;
-   patch_b_setup:
-   {{number('LR7',(in0_d2//2)*(in0_d3//2))}}
-   BLT.S LR6 LR7 patch_c_setup ;;
-   SUB LR6 LR6 LR7 ; INC LR3 1 ;;
-   patch_c_setup:
-   {{number('LR7',in0_d3//2)}}
-   {% if in0_d2//2 <= 32 %}
-   {% for i in range(in0_d2//2-1) %}
    BLT.S LR6 LR7 patch_d ;;
-   SUB LR6 LR6 LR7 ; INC LR3 {{2*in0_d3}} ;;
-   {% endfor %}
-   {% else %}
-   patch_c:
-   BLT.S LR6 LR7 patch_d ;;
-   SUB LR6 LR6 LR7 ; INC LR3 {{2*in0_d3}} ; B patch_c ;;
-   {% endif %}
+   SUB LR6 LR6 LR7 ; INC LR3 1 ; B patch_a ;;
    patch_d:
-   ADD LR3 LR3 LR6 ; SET LR5 CR0 ;;
-   ADD LR3 LR3 LR6 ;;
+   SET LR5 CR0 ;;
+   {% for bit in range(out0_d0.bit_length()-1,-1,-1) %}
+   {% if not loop.first %}ADD LR5 LR5 LR5 ;;{% endif %}
+   {% if (out0_d0 // 2**bit) % 2 %}ADD LR5 LR5 LR6 ;;{% endif %}
+   {% endfor %}
+   ADD LR3 LR3 LR5 ; SET LR5 CR0 ;;
    {# Map the spatial coordinate to the producer's four-row packed layout. #}
    {{number('LR7',4*in0_d3)}}
    {{number('LR11',(4*in0_d3+127)//128)}}
@@ -964,17 +952,29 @@ row_loop:
    SET LR0 CR0 ; SET LR6 CR0 ; SET LR9 CR0 ;;
    DEC LR9 1 ;;
    {{number('LR8',input_stage)}} {{number('LR15',input_stage+k)}}
-   {{number('LR10',channels)}}
    {{number('LR11',((in0_d2+3)//4)*((4*in0_d3+127)//128))}}
-   {{number('LR7',127)}}
-   patch_channel:
+   {% if channels // 128 %}
+   {{number('LR10',channels // 128)}} {{number('LR7',125)}}
+   patch_full_chunk:
    LD.MULT R0 LR5 {{cr.in0}} ;;
-   MULT.EE LR3 CR1 0 LR0 {{full}} {{source_q}} ; AGG.SUM.FIRST LR9 {{cr.half}}.H ; INC LR9 1 ; INC LR6 1 ; ADD LR5 LR5 LR11 ;;
-   BEQ LR6 LR10 patch_channel_tail ;;
-   BLT.S LR9 LR7 patch_channel ;;
-   {{gathered(full)}} INC LR15 1 ; SET LR9 CR0 ;; DEC LR9 1 ; B patch_channel ;;
-   patch_channel_tail:
+   patch_full_channel:
+   MULT.EE LR3 CR1 0 LR0 {{full}} {{source_q}} ; AGG.SUM.FIRST LR9 {{cr.half}}.H ; INC LR9 1 ; ADD LR5 LR5 LR11 ; LD.MULT R0 LR5 {{cr.in0}} ; BLT.S LR9 LR7 patch_full_channel ;;
+   MULT.EE LR3 CR1 0 LR0 {{full}} {{source_q}} ; AGG.SUM.FIRST LR9 {{cr.half}}.H ; INC LR9 1 ; ADD LR5 LR5 LR11 ;;
+   {{gathered(full)}} INC LR15 1 ; SET LR9 CR0 ; DEC LR10 1 ;;
+   DEC LR9 1 ; BNE LR10 CR0 patch_full_chunk ;;
+   {% endif %}
+   {% if channels % 128 %}
+   LD.MULT R0 LR5 {{cr.in0}} ;;
+   {% if channels % 128 == 2 %}
+   MULT.EE LR3 CR1 0 LR0 {{full}} {{source_q}} ; AGG.SUM.FIRST LR9 {{cr.half}}.H ; INC LR9 1 ; ADD LR5 LR5 LR11 ; LD.MULT R0 LR5 {{cr.in0}} ;;
+   {% elif channels % 128 > 2 %}
+   {{number('LR7',channels % 128 - 3)}}
+   patch_tail_channel:
+   MULT.EE LR3 CR1 0 LR0 {{full}} {{source_q}} ; AGG.SUM.FIRST LR9 {{cr.half}}.H ; INC LR9 1 ; ADD LR5 LR5 LR11 ; LD.MULT R0 LR5 {{cr.in0}} ; BLT.S LR9 LR7 patch_tail_channel ;;
+   {% endif %}
+   MULT.EE LR3 CR1 0 LR0 {{full}} {{source_q}} ; AGG.SUM.FIRST LR9 {{cr.half}}.H ; INC LR9 1 ;;
    {{gathered(tail)}}
+   {% endif %}
    {% endif %}
    {% if false %}
     {# Decode the transposed view's flat offset into the stored tensor,
@@ -1032,7 +1032,10 @@ row_loop:
    {# The strided gather above already staged this row. #}
    {% endif %}
    {% endif %}
-   SET LR5 CR0 ; SET LR0 CR0 ;;
+    {% if channels == 64 and in0_d2 == 64 %}
+    {{packed_input()}}
+    {% else %}
+    SET LR5 CR0 ; SET LR0 CR0 ;;
    {% for bit in range(k.bit_length()-1,-1,-1) %}
    {% if not loop.first %}ADD LR5 LR5 LR5 ;;{% endif %}
    {% if k // 2**bit % 2 %}ADD LR5 LR5 LR2 ;;{% endif %}
@@ -1044,6 +1047,7 @@ row_loop:
    {{gathered(tail if loop.last else full)}}
    {% if not loop.last %}INC LR5 1 ; INC LR15 1 ;;{% endif %}
    {% endfor %}
+   {% endif %}
    {{number('LR13',k)}}
  SET LR0 CR0 ; SET LR3 CR0 ; SET LR8 CR0 ;;
  INC LR3 128 ;;
@@ -1229,7 +1233,24 @@ variance_loop:
 affine_tail:
  {{ affine(tail,false) }}
  {% endif %}
-           {% if k > unroll %}BLT.S LR2 {{ cr.rows }} row_loop ;;{% endif %}
+  {# Logical token rows already match the consumer's channel-lane rows. #}
+  {{number('LR11',stage)}} SET LR8 LR2 ; SET LR0 CR0 ;; DEC LR8 1 ;;
+  {% if k > 1 %}
+  SET LR9 LR8 ; SET LR8 CR0 ;;
+  {% for bit in range(k.bit_length()-1,-1,-1) %}
+  {% if not loop.first %}ADD LR8 LR8 LR8 ;;{% endif %}
+  {% if (k // 2**bit) % 2 %}ADD LR8 LR8 LR9 ;;{% endif %}
+  {% endfor %}
+  {{number('LR10',stage+k)}}
+  {% endif %}
+  output_rows_direct:
+  ADD LR6 LR11 {{cr.M}} ; LD.MULT R0 LR11 {{cr.tmp}} ;;
+  {{scalar('ADD.FIRST')}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
+  ADD LR6 LR6 {{cr.M}} ; {{scalar('ADD')}} ; LD.MULT R0 LR6 {{cr.tmp}} ;;
+  {{scalar('ADD',fmt=rq)}} ; ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{tail}} {{cr.qf_out0}}.L {{cr.out0}} LR8 ;;
+  {% if k > 1 %}INC LR11 1 ; INC LR8 1 ; BLT.S LR11 LR10 output_rows_direct ;;{% endif %}
+  BLT.S LR2 {{cr.rows}} row_loop ;;
+  HALT ;;
   {% if false %}
   {# Transpose normalized residual planes into the consumer's 64-token tiles. #}
   {{number('LR11',stage)}} ADD LR12 LR11 {{cr.M}} ;;
@@ -1290,7 +1311,7 @@ affine_tail:
   {% endif %}
   HALT ;;
   {% endif %}
-  {% if true %}
+  {% if false %}
   {{number('LR11',stage)}} SET LR8 CR0 ; SET LR4 CR0 ;;
   ADD LR12 LR11 {{cr.M}} ;; ADD LR15 LR12 {{cr.M}} ;;
   output_rows:
@@ -1316,18 +1337,19 @@ affine_tail:
   HALT ;;
   {% endif %}
  {% if false %}
- {{number('LR8',stage)}} SET LR9 CR0 ; SET LR2 CR0 ;;
+  {{number('LR8',stage)}} SET LR9 CR0 ; SET LR2 CR0 ;;
  {{number('LR11',rows)}} {{number('LR12',channels // 32)}} {{number('LR13',128)}} {{number('LR4',32)}}
  new_pack_row:
  SET LR5 LR12 ; SET LR6 CR0 ;;
  new_pack_group:
  SET LR7 CR0 ; ADD LR1 LR8 {{cr.M}} ; LD.MULT R0 LR8 {{cr.tmp}} ;;
+ {# Prime the residual plane once; the loop reloads the next lane ahead. #}
+ ADD LR3 LR6 LR13 ; LD.MULT R1 LR1 {{cr.tmp}} ;;
  new_pack_lane:
- LD.MULT R1 LR1 {{cr.tmp}} ; ADD LR3 LR6 LR13 ;;
  MULT.EE LR6 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM.FIRST LR7 {{cr.half}}.H ; ADD LR1 LR1 {{cr.M}} ;;
  MULT.EE LR3 CR1 0 LR2 {{full}} {{q}} ; AGG.SUM LR7 {{cr.half}}.H ; LD.MULT R1 LR1 {{cr.tmp}} ;;
- MULT.EE LR3 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM LR7 {{cr.half}}.H ; INC LR6 1 ; INC LR7 1 ; SUB LR1 LR1 {{cr.M}} ;;
- BLT.S LR7 LR4 new_pack_lane ;;
+ MULT.EE LR3 CR1 0 LR2 {{full}} {{rq}} ; AGG.SUM LR7 {{cr.half}}.H ; INC LR6 1 ; INC LR7 1 ; SUB LR1 LR1 {{cr.M}} ; LD.MULT R1 LR1 {{cr.tmp}} ;;
+ ADD LR3 LR6 LR13 ; BLT.S LR7 LR4 new_pack_lane ;;
  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{cr.outtail}}.L {{cr.qf_out0}}.L {{cr.out0}} LR9 ;;
  INC LR9 1 ;;
  BLT.S LR6 LR13 new_pack_next ;;
@@ -1434,7 +1456,7 @@ affine_tail:
   HALT ;;
   {% endif %}
    {% if not direct_output %}
-    {% if false %}
+    {% if true %}
     {# Transpose channel-lane residuals into groups of 64 logical rows. #}
     {{emit_packed64()}}
     {% elif false %}
