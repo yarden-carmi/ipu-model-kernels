@@ -56,7 +56,7 @@ M = "rows * chunks - 1"
 tiny = "constant(0, 90, 1, 0)"
 full = "ds(128) + ds(1) * 65536"
 tail = "ds(n - (chunks - 1) * 128) + (rows * chunks - 1) * 65536"
-scratch_qf = "56 + 88 * 65536"
+scratch_qf = "40 + 88 * 65536"
 zero_ds = "ds(0) + 344 * 65536"
 
 [inputs.in0]

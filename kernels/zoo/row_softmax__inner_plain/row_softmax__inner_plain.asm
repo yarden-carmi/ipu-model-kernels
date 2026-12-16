@@ -324,8 +324,7 @@ row:
 {{ num('LR12', chunks) }}
 {% macro output_chunk(ds) %}
     LD.MULT R0 LR3 {{ cr.staged }} ;;
-    LD.MULT R1 LR8 {{ cr.staged }} ;;
-    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.ADD.FIRST ;;
+    MULT.VE LR0 CR1 0 LR0 {{ full }} {{ cr.scratch_qf }}.H ; ACC.ADD.FIRST ; LD.MULT R1 LR8 {{ cr.staged }} ;;
     MULT.VE LR1 CR1 0 LR0 {{ full }} {{ cr.zero_ds }}.H ; ACC.ADD ; LD.MULT R0 LR10 {{ cr.tmp }} ;;
     MULT.VE LR0 CR0 0 LR0 {{ full }} {{ q }} ; ACC.MAX ; ACTIVATE.QUANTIZE {{ act }} {{ ds }} {{ qo }} {{ cr.out0 }} LR4 ; INC LR4 1 ; INC LR3 1 ; INC LR8 1 ;;
 {% endmacro %}
