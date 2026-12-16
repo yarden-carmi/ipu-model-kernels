@@ -53,11 +53,11 @@ def reference(module, *ins, _round=None, **params):
     ins = tuple(t.clone() for t in ins)  # an in-place operation below writes on its own copies
     module = types.SimpleNamespace(**{k: v.clone() if hasattr(v, 'clone') else v
                                       for k, v in vars(module).items()})
-    r0 = aten.conv2d.default(_v(ins[0], [1, 128, 28, 28], [100352, 784, 28, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
+    r0 = aten.conv2d.default(_v(ins[0], [1, 64, 56, 56], [200704, 3136, 56, 1], 0), module.weight, module.bias, [1, 1], [1, 1])
     op0 = _pick(r0, 0)  # step 0
-    r0 = aten.relu_.default(_v(op0, [1, 128, 28, 28], [100352, 784, 28, 1], 0))
+    r0 = aten.relu_.default(_v(op0, [1, 128, 56, 56], [401408, 3136, 56, 1], 0))
     op1 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op1, [1, 128, 28, 28])}
+    return {"out0": _out(op1, [1, 128, 56, 56])}
 # ---- end of the frozen reference ----
 
 
@@ -96,5 +96,9 @@ def fold(module, **params):
     _, exp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
     step = torch.exp2(exp.double() - 4)
     middle = (residual / step).round().clamp(-15, 15) * step
-    weights = torch.stack((high, middle, residual - middle), dim=2).reshape(rows.shape[0], -1, 128)
+    residual = residual - middle
+    _, exp = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
+    step = torch.exp2(exp.double() - 4)
+    low = (residual / step).round().clamp(-15, 15) * step
+    weights = torch.stack((high, middle, low, residual - low), dim=2).reshape(rows.shape[0], -1, 128)
     return {'weights': weights}
