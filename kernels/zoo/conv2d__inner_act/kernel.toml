@@ -102,7 +102,7 @@ ends = "halves(out0_d3 * stride - padding, out0_d2 * stride)"
 pitch = "halves(ceil(in0_d3 / 128), in0_d2 * ceil(in0_d3 / 128))"
 tapstep = "halves(3 * cin, 3 * cin * kh)"
 last_ic = "halves(cin - 1, ds(1))"
-last_weight = "halves(op * ciend - 1, ds((9 * out0_d3 - 1) % 128 + 1))"
+last_weight = "halves(op * ciend - 1, ds((out0_d2 - 1) % 128 + 1))"
 gather_limits = "halves(ds(((out0_d2 - 1) % 9 * out0_d3 + out0_d3 - 1) % 128 + 1), qf(0, 4, 8))"
 output_dims = "halves(qf_out0, ds(0))"
 
@@ -113,7 +113,7 @@ range = [-1, 1]
 shape = ["op", "ciend", 128]
 range = [-1, 1]
 [outputs.out0]
-shape = ["out0_d0", "out0_d1", "ceil(out0_d2 / 9)", "ceil(9 * out0_d3 / 128) + 4", 128]
+shape = ["out0_d0", "out0_d1", "out0_d3", "ceil(out0_d2 / 128)", 128]
 [scratch.tmp]
 shape = ["out0_d2", "out0_d3", "op", 128]
 [abi]

@@ -90,6 +90,46 @@ last_block:
     SET LR6 CR0 ;;
     DEC LR1 1 ; SET LR10 CR0 ;;
     INC LR10 128 ;;
+    SET LR11 CR0 ; SET LR12 CR0 ; SET LR15 CR0 ;;
+    {{adjust('LR11', out0_d2)}}
+    {{adjust('LR12', out0_d3)}}
+    {{adjust('LR15', cout)}}
+height_channel:
+    SET LR4 CR0 ; SET LR5 LR2 ;;
+height_x:
+    SET LR8 LR5 ; SET LR7 CR0 ; SET LR9 CR0 ;;
+    DEC LR9 1 ;;
+    MULT.EE LR0 CR0 0 LR0 {{ds}} {{cr.gather_limits}}.H ; ACC.ADD.FIRST ;;
+height_y:
+    SET LR0 CR0 ; LD.MULT R0 LR8 {{cr.tmp}} ;;
+    MULT.EE LR6 CR1 0 LR0 {{ds}} {{cr.gather_limits}}.H ; AGG.SUM.FIRST LR9 {{cr.last_ic}}.H ; INC LR9 1 ; INC LR7 1 ;;
+    {{adjust('LR8', out0_d3 * ob)}}
+    {% if out0_d2 > 128 %}
+    ADD LR0 LR9 CR1 ;;
+    BLT.S LR0 LR10 height_not_full ;;
+    ACTIVATE.QUANTIZE {{act_out0}} {{ds}} {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ;;
+    SET LR9 CR0 ;;
+    DEC LR9 1 ;;
+    MULT.EE LR0 CR0 0 LR0 {{ds}} {{cr.gather_limits}}.H ; ACC.ADD.FIRST ;;
+height_not_full:
+    {% endif %}
+    BLT.S LR7 LR11 height_y ;;
+    BLT.S LR9 CR0 height_stored ;;
+    ACTIVATE.QUANTIZE {{act_out0}} {{cr.last_weight}}.H {{oq}} {{cr.out0}} LR1 ; INC LR1 1 ;;
+height_stored:
+    INC LR5 {{ob}} ; INC LR4 1 ;;
+    BLT.S LR4 LR12 height_x ;;
+    INC LR3 1 ; INC LR6 1 ;;
+    BLT.S LR6 LR10 height_channel_next ;;
+    SET LR6 CR0 ; INC LR2 1 ;;
+height_channel_next:
+    BLT.S LR3 LR15 height_channel ;;
+    HALT ;;
+    {% elif false %}
+    SET LR1 CR0 ; SET LR2 CR0 ; SET LR3 CR0 ;;
+    SET LR6 CR0 ;;
+    DEC LR1 1 ; SET LR10 CR0 ;;
+    INC LR10 128 ;;
     SET LR11 CR0 ; SET LR12 CR0 ; SET LR14 CR0 ;;
     SET LR15 CR0 ;;
     {{adjust('LR11', out0_d2)}}
