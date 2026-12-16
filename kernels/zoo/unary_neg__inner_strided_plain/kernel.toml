@@ -56,6 +56,7 @@ shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 2)", 128]
 [derived]
 full = "ds(128)"
 k480 = "480"
+nit = "out0_d2 * out0_d0"
 [cases.default]
 formats = ["e2"]
 [abi]
@@ -67,3 +68,4 @@ qf_in0 = "CR7"
 qf_out0 = "CR11"
 full = "CR12"
 k480 = "CR13"
+nit = "CR5"

@@ -9,8 +9,7 @@
     INC LR9 160 ; SET LR11 CR0 ;;
     SET LR10 {{ cr.k480 }} ;;
     INC LR11 96 ;;
-    SET LR12 CR0 ;;
-    INC LR12 128 ;;
+    SET LR12 {{ cr.nit }} ;;
 loop:
     LD.MULT.CYCLIC LR0 {{ cr.in0 }} LR14 ; INC LR3 1 ;;
     LD.MULT.CYCLIC LR1 {{ cr.in0 }} LR6 ;;
