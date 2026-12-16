@@ -8,13 +8,13 @@ default = true
 [params.s0_k]
 type = "int"
 min = 1
-max = 8192
-multiple_of = 128
-default = 3072
+max = 512
+default = 384
 [params.s0_m]
 type = "int"
 min = 1
 max = 2080800
+multiple_of = 128
 default = 256
 [params.s0_n]
 type = "int"
@@ -42,18 +42,19 @@ default = "add"
 [params.in0_d0]
 type = "int"
 min = 1
-max = 255
+max = 128
 default = 4
 [params.in0_d1]
 type = "int"
 min = 1
 max = 8160
-default = 64
+multiple_of = 128
+default = 256
 [params.in0_d2]
 type = "int"
 min = 1
-max = 8192
-default = 3072
+max = 512
+default = 384
 [params.in1_d0]
 type = "int"
 min = 1
@@ -63,7 +64,8 @@ default = 4
 type = "int"
 min = 1
 max = 8160
-default = 64
+multiple_of = 128
+default = 256
 [params.in1_d2]
 type = "int"
 min = 1
@@ -91,14 +93,15 @@ tiles = "ceil(s0_n / 128)"
 full = "ds(128)"
 tail = "ds((s0_n - 1) % 128 + 1)"
 rows = "out0_d0 * out0_d1"
-lastm = "126"
+res_step = "s0_m // 128"
 width = "128"
+batch_step = "in0_d0"
 
 [inputs.in0]
 shape = ["in0_d0 * in0_d1 * chunks", 128]
 range = [-2, 2]
 [inputs.in1]
-shape = ["in1_d0 * in1_d1 * ceil(in1_d2 / 128)", 128]
+shape = ["in1_d0 * ceil(in1_d1 * in1_d2 / 128)", 128]
 range = [-2, 2]
 [inputs.w]
 shape = ["tiles * (s0_k + 1) + 1", 128]
@@ -118,8 +121,8 @@ full = "CR9"
 tail = "CR10"
 tiles = "CR11"
 rows = "CR12"
-s0_k = "CR13"
-lastm = "CR14"
-width = "CR15"
+res_step = "CR13"
+width = "CR14"
+batch_step = "CR15"
 
 [cases.default]
