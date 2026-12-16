@@ -1,89 +1,27 @@
-{% set f = cr.full ~ '.L' %}
-{% set qi = cr.qf_in0 ~ '.L' %}
-{% set reuse = chunks <= 4 %}
-{% set fast = (not reuse) and in0_d2 == 1 and chunks <= 32 %}
-{% set slots = ['LR0', 'LR13', 'LR3', 'LR12'] %}
-{% macro store(ds) %}
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ ds }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; SET LR7 CR0 ;;
+{% macro mac() %}
+    MULT.RC.VE LR0 LR3 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; INC LR3 1 ; BLT.S LR3 {{ cr.lastm }} lane ;;
 {% endmacro %}
-{% macro mac(extra='', slot='LR0') %}
-    MULT.RC.VV {{ slot }} R0 0 LR0 {{ f }} {{ qi }} ; AGG.SUM LR7 {{ f }} {{ extra }} ;;
-{% endmacro %}
-{% macro next_chunk(branch='') %}
-    {{ mac('; LD.MULT R0 LR4 ' ~ cr.w ~ ' ; INC LR4 1') }}
-    LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 {{ branch }} ;;
-{% endmacro %}
-    SET LR0 CR0 ; SET LR5 {{ cr.minusone }} ; SET LR8 {{ cr.minusone }} ;;
-{% if reuse %}
-    SET LR13 {{ cr.slot }} ;;
-    ADD LR3 LR13 LR13 ;;
-    ADD LR12 LR3 LR13 ;;
-{% endif %}
-batch:
-    SET LR6 LR15 ; SET LR4 {{ cr.minusone }} ; SET LR7 CR0 ;;
-{% if fast %}
-channel:
-    LD.MULT R0 LR4 {{ cr.w }} ; INC LR4 1 ; SET LR2 LR8 ;;
-    MULT.EE LR0 CR1 0 LR0 {{ f }} {{ qi }} ; AGG.SUM.FIRST LR7 {{ cr.one }}.L ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
-    LD.MULT R0 LR4 {{ cr.w }} ; INC LR4 1 ;;
-{% for step in range(chunks - 1) %}
-    {{ next_chunk() }}
-{% endfor %}
-    {{ mac('; BEQ LR7 ' ~ cr.last ~ ' store_full ; DEC LR6 1') }}
-    INC LR7 1 ; BNE LR6 CR0 channel ;;
-    B batch_end ;;
-store_full:
-    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; INC LR5 1 ; SET LR7 CR0 ; BNE LR6 CR0 channel ;;
-batch_end:
-{% if (out0_d1 * out0_d2) % 128 %}
-    {{ store(cr.tail) }}
-{% endif %}
-    ADD LR8 LR8 LR1 ; DEC LR11 1 ; BNE LR11 CR1 batch ;;
-    HALT ;;
-{% else %}
-channel:
-    SET LR9 {{ cr.in0_d2 }} ; SET LR2 LR8 ;;
-{% if reuse %}
-    LD.MULT R1 LR4 {{ cr.w }} ; INC LR4 1 ;;
-{% for slot in slots[:chunks] %}
-    LD.MULT.CYCLIC LR4 {{ cr.w }} {{ slot }} ; INC LR4 1 ;;
-{% endfor %}
-{% endif %}
+    SET LR0 CR0 ; SET LR5 CR0 ; SET LR8 CR0 ;;
+    SET LR10 {{ cr.rows }} ;;
+row:
+    SET LR4 CR0 ; SET LR6 {{ cr.tiles }} ;;
+    DEC LR4 1 ;;
+    LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ;;
 tile:
-{% if reuse %}
-    MULT.EE LR13 CR1 0 LR0 {{ f }} {{ qi }} ; AGG.SUM.FIRST LR7 {{ cr.one }}.L ; LD.MULT R0 LR2 {{ cr.in0 }} ; INC LR2 1 ;;
-{% for slot in slots[:chunks-1] %}
-    {{ mac('; LD.MULT R0 LR2 ' ~ cr.in0 ~ ' ; INC LR2 1', slot) }}
-{% endfor %}
-{% else %}
-    LD.MULT R0 LR4 {{ cr.w }} ; INC LR4 1 ; SET LR12 {{ cr.chunks }} ;;
-    MULT.EE LR0 CR1 0 LR0 {{ f }} {{ qi }} ; AGG.SUM.FIRST LR7 {{ cr.one }}.L ; LD.MULT.CYCLIC LR2 {{ cr.in0 }} LR0 ; INC LR2 1 ;;
-    LD.MULT R0 LR4 {{ cr.w }} ; INC LR4 1 ; DEC LR12 1 ;;
-{% if chunks <= 32 %}
-{% for step in range(chunks - 1) %}
-    {{ next_chunk() }}
-{% endfor %}
-{% else %}
-full_chunk:
-    {{ next_chunk('; DEC LR12 1 ; BNE LR12 CR1 full_chunk') }}
-{% endif %}
-{% endif %}
-    {{ mac('; BEQ LR7 ' ~ cr.last ~ ' store_full', slots[chunks-1] if reuse else 'LR0') }}
-    INC LR7 1 ; B advance ;;
-store_full:
-    {{ store(cr.full) }}
-advance:
-{% if reuse %}
-    DEC LR9 1 ; BNE LR9 CR1 tile ;;
-{% else %}
-    DEC LR9 1 ; BEQ LR9 CR1 next_channel ;;
-    SUB LR4 LR4 LR14 ; B tile ;;
-{% endif %}
-next_channel:
-    DEC LR6 1 ; BNE LR6 CR1 channel ;;
-{% if (out0_d1 * out0_d2) % 128 %}
-    {{ store(cr.tail) }}
-{% endif %}
-    ADD LR8 LR8 LR1 ; DEC LR11 1 ; BNE LR11 CR1 batch ;;
+    MULT.RC.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in0 }}.L ; ACC.ADD.FIRST ; LD.MULT.CYCLIC LR4 {{ cr.w }} LR0 ; INC LR4 1 ; SET LR2 LR8 ; SET LR7 {{ cr.s0_k }} ;;
+chunk:
+    LD.MULT R0 LR2 {{ cr.in0 }} ; SET LR3 CR0 ;;
+    DEC LR3 1 ;;
+lane:
+    {{ mac() }}
+    SUB LR7 LR7 {{ cr.step }} ; INC LR2 1 ; BNE LR7 {{ cr.step }} chunk ;;
+    LD.MULT R0 LR5 {{ cr.in1 }} ;;
+    MULT.VE LR0 CR1 0 LR0 {{ cr.full }}.L {{ cr.qf_in1 }}.L ; ACC.ADD ; DEC LR6 1 ;;
+    BEQ LR6 CR0 last_tile ;;
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.full }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ;;
+    INC LR5 1 ; B tile ;;
+last_tile:
+    ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR5 ; SET LR8 LR2 ; DEC LR10 1 ;;
+    INC LR5 1 ;;
+    BNE LR10 CR0 row ;;
     HALT ;;
-{% endif %}
