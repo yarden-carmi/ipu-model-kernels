@@ -1,85 +1,72 @@
 [kernel]
 op = "relayout"
-formats = ["e2"]
+formats = ["e6", "e2"]
 
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 3072
+default = 256
+
 [params.in0_d0]
 type = "int"
 min = 1
-max = 4
+max = 65535
 default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 1829
-default = 512
+max = 65535
+default = 1
 [params.in0_d2]
 type = "int"
-min = 1
-max = 1024
-default = 2
-[params.in0_d3]
-type = "int"
-min = 1
-max = 128
-default = 3
+min = 128
+max = 65535
+multiple_of = 128
+default = 256
+
 [params.out0_d0]
 type = "int"
 min = 1
-max = 4
+max = 65535
 default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 1829
-default = 512
+max = 65535
+default = 1
 [params.out0_d2]
 type = "int"
-min = 1
-max = 1024
-default = 2
-[params.out0_d3]
-type = "int"
-min = 1
-max = 128
-default = 3
+min = 128
+max = 65535
+multiple_of = 128
+default = 256
 
 [derived]
-rows = "in0_d0 * in0_d1 * in0_d2"
-outrows = "out0_d0 * out0_d1 * out0_d2"
-one = "ds(1)"
-zero = "ds(0)"
+K = "in0_d2 // 128"
+plane_rows = "out0_d0 * out0_d1 * (out0_d2 // 128)"
+last_row = "plane_rows - 1"
 full = "ds(128)"
-tail = "ds(out0_d3)"
 
 [inputs.in0]
-shape = ["rows", 128]
+shape = ["in0_d1 * ceil(in0_d2 / 32) * ceil(in0_d0 * 32 / 128)", 128]
 range = [-2.0, 2.0]
 [outputs.out0]
-shape = ["outrows", 128]
+shape = ["plane_rows", 128]
 
 [abi]
 in0 = "CR2"
 out0 = "CR3"
 qf_in0 = "CR4"
 qf_out0 = "CR5"
-tail = "CR6"
+last_row = "CR6"
 full = "CR8"
-zero = "CR9"
-one = "CR10"
-outrows = "LR14"
 
 [cases.default]
-numel = 3072
+numel = 256
 in0_d0 = 1
-in0_d1 = 512
-in0_d2 = 2
-in0_d3 = 3
+in0_d1 = 1
+in0_d2 = 256
 out0_d0 = 1
-out0_d1 = 512
-out0_d2 = 2
-out0_d3 = 3
+out0_d1 = 1
+out0_d2 = 256
