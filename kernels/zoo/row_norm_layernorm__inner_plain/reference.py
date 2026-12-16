@@ -8,6 +8,14 @@ def _v(t, shape, stride, offset):
     """A tensor read through its recorded view (shape, stride, offset on its storage)."""
     if not stride:
         return t.reshape(shape)
+    n = 1
+    for d in shape:
+        n *= int(d)
+    top = int(offset) + sum((int(d) - 1) * int(s) for d, s in zip(shape, stride)) if n else -1
+    if top >= t.numel() and n == t.numel():
+        # the view reaches past the stored tensor, which holds exactly the elements it reads (a slice of a larger
+        # storage the capture copied alone: a decode step's row of the key/value cache): in the view's own order
+        return t.reshape(tuple(shape))
     return torch.as_strided(t, tuple(shape), tuple(stride), int(offset))
 
 
@@ -18,6 +26,21 @@ def _l(res, k, shape, stride, offset):
                                                          and t.storage_offset() == int(offset))):
         return t
     return _v(t, shape, stride, offset)
+
+
+def _p(t, shape):
+    """A parameter read at the shape its record read it (a view of it: reshaped, or expanded)."""
+    if list(t.shape) == list(shape):
+        return t
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return t.reshape(tuple(shape)) if t.numel() == n else t.expand(tuple(shape))
+
+
+def _fl(t):
+    """A tensor a floating-point operation reads, as FP32 when it is boolean or integer."""
+    return t if t.is_floating_point() else t.float()
 
 
 def _pick(res, k):
@@ -39,30 +62,31 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.layer_norm.default(_v(ins[0], [1, 1214, 768], [932352, 768, 1], 0), [768], module.weight, module.bias, 1e-12)
+    r0 = aten.layer_norm.default(_v(ins[0], [1, 16384, 64], [1048576, 64, 1], 0), [64], module.weight, module.bias)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 1214, 768])}
+    return {"out0": _out(op0, [1, 16384, 64])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
     channels = params["channels"]
-    def split(tensor, rounds=2):
-        residual = tensor.reshape(-1, 128)
-        parts = []
-        for _ in range(rounds):
-            peak = residual.abs().amax(dim=1, keepdim=True).clamp_min(1e-30)
-            step = 2.0 ** (torch.floor(torch.log2(peak)) - 4)
-            part = torch.round(residual / step) * step
-            parts.append(part)
-            residual = residual - part
-        return torch.cat([*parts, residual])
-    def affine(tensor):
-        return split(torch.nn.functional.pad(tensor.reshape(-1), (0, (-channels) % 128)), 1)
-    masks = 128 * torch.eye(8).repeat_interleave(16, dim=1)
-    variance_scale = channels if channels == 384 else 1
-    # The pipelined path reduces squared values centered at 1/32 scale.
-    epsilon_scale = variance_scale / 1024 if channels == 384 else 1
-    return {"gamma": torch.cat((affine(module.weight * variance_scale**0.5), split(torch.full((128,), 1 / channels)))),
-            "beta": affine(module.bias),
-            "epsilon": torch.cat((torch.stack((torch.full((128,), params["eps"] * epsilon_scale), torch.ones(128))), masks, torch.zeros((1, 128))))}
+    def split(values, bits=4):
+        values = values.reshape(-1, 128)
+        magnitude = values.abs()
+        peak = magnitude.amax(dim=1, keepdim=True).clamp_min(1e-30)
+        scale = torch.floor(torch.log2(peak))
+        exponent = torch.maximum(torch.floor(torch.log2(magnitude)), scale - 2)
+        step = torch.exp2(exponent - bits)
+        limit = (2 - 2 ** -bits) * torch.exp2(scale)
+        hi = (torch.round(values / step) * step).clamp(-limit, limit)
+        return torch.cat((hi, values - hi))
+    def affine(values):
+        values = torch.nn.functional.pad(values.reshape(-1), (0, (-channels) % 128))
+        parts = split(values)
+        k = (channels + 127) // 128
+        return torch.cat((parts[:k], split(parts[k:])))
+    crow = split(torch.full((128,), 1 / channels))
+    middle = split(crow[1:])
+    return {"gamma": affine(module.weight), "beta": affine(module.bias),
+            "epsilon": torch.cat((torch.tensor([params["eps"], 1.0, 1.5])[:, None].expand(-1, 128),
+                                  crow[:1], middle[:1], split(middle[1:])))}
