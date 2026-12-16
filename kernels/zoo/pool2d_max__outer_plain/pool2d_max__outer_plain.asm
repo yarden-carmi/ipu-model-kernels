@@ -85,8 +85,13 @@ ytap:
     SET LR12 CR0 ; SET LR13 LR6 ; SET LR10 CR0 ;;
     INC LR10 128 ;;
 ysegment:
+{% if in0_d1 <= 256 %}
+    BLT.S LR13 LR10 yready ;;
+    DEC LR13 128 ; INC LR12 1 ; B yready ;;
+{% else %}
     BLT.S LR13 LR10 yready ;;
     DEC LR13 128 ; INC LR12 1 ; B ysegment ;;
+{% endif %}
 yready:
     ADD LR7 LR8 LR12 ; SET LR11 LR4 ; SET LR10 CR0 ;;
     SET LR12 CR0 ;;
@@ -118,11 +123,11 @@ rowtail:
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ full }} {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
     INC LR2 1 ;;
 row_partial:
-    INC LR0 {{ stride }} ; BLT.S LR3 {{ cr.rows }} row ;;
     BEQ LR5 CR0 plane_done ;;
     ACTIVATE.QUANTIZE {{ act_out0 | default('identity') }} {{ cr.packed_tail }}.L {{ cr.qf_out0 }}.L {{ cr.out0 }} LR2 ;;
-    INC LR2 1 ;;
+    INC LR2 1 ; SET LR5 CR0 ;;
 plane_done:
+    INC LR0 {{ stride }} ; BLT.S LR3 {{ cr.rows }} row ;;
     INC LR15 1 ; ADD LR1 LR1 {{ cr.plane }} ;;
     BLT.S LR15 {{ cr.planes }} plane ;;
     HALT ;;
