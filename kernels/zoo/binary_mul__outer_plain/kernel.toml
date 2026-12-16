@@ -1,16 +1,11 @@
 [kernel]
-op = "binary_mul_scalar"
-formats = ["e1", "e2"]
+op = "binary_mul"
+formats = ["e3"]
 
 [params.broadcast]
 type = "str"
-choices = ["scalar"]
-default = "scalar"
-[params.const]
-type = "int"
-min = 0
-max = 1
-default = 1
+choices = ["none", "scalar"]
+default = "none"
 [params.inner]
 type = "int"
 min = 0
@@ -24,7 +19,7 @@ default = "mul"
 type = "int"
 min = 1
 max = 2147483647
-default = 4800
+default = 4915200
 [params.in0_d0]
 type = "int"
 min = 1
@@ -33,18 +28,38 @@ default = 1
 [params.in0_d1]
 type = "int"
 min = 1
-max = 128
-default = 2
+max = 256
+default = 256
 [params.in0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 60
+default = 120
 [params.in0_d3]
 type = "int"
-min = 3
-max = 128
-default = 80
+min = 1
+max = 2147483647
+default = 160
+[params.in1_d0]
+type = "int"
+min = 1
+max = 2147483647
+default = 1
+[params.in1_d1]
+type = "int"
+min = 1
+max = 256
+default = 256
+[params.in1_d2]
+type = "int"
+min = 1
+max = 2147483647
+default = 120
+[params.in1_d3]
+type = "int"
+min = 1
+max = 2147483647
+default = 160
 [params.out0_d0]
 type = "int"
 min = 1
@@ -53,46 +68,48 @@ default = 1
 [params.out0_d1]
 type = "int"
 min = 1
-max = 128
-default = 1
+max = 256
+default = 256
 [params.out0_d2]
 type = "int"
 min = 1
 max = 2147483647
-default = 60
+default = 120
 [params.out0_d3]
 type = "int"
-min = 3
-max = 128
-default = 80
-
-[derived]
-rows = "out0_d0 * out0_d2 * out0_d3"
-ds_lanes = "ds(out0_d1)"
-lastk = "out0_d0 * out0_d2 * out0_d3 - 3"
+min = 1
+max = 2147483647
+default = 160
 
 [inputs.in0]
-shape = ["in0_d0", "in0_d2", "in0_d3", "in0_d1"]
-range = [-2.0, 2.0]
-[inputs.alpha]
-shape = [128]
-range = [1.0, 1.0]
+shape = ["in0_d0", "in0_d2", "in0_d3", "ceil(in0_d1 / 128)", 128]
+range = [-2, 2]
+[inputs.in1]
+shape = ["in1_d0", "in1_d2", "in1_d3", "ceil(in1_d1 / 128)", 128]
+range = [-2, 2]
 [outputs.out0]
-shape = ["out0_d0", "out0_d2", "out0_d3", "out0_d1"]
+shape = ["out0_d0", "out0_d2", "out0_d3", "ceil(out0_d1 / 128)", 128]
+
+[derived]
+rows = "out0_d0 * out0_d2 * out0_d3 * ceil(out0_d1 / 128)"
+pix = "out0_d0 * out0_d2 * out0_d3"
+pz = "out0_d0 * out0_d2 * out0_d3 - 1"
+two = "min(1, max(0, out0_d1 - 128))"
+full = "ds(min(out0_d1, 128))"
+tail = "ds(max(1, out0_d1 - 128))"
 
 [abi]
 in0 = "CR2"
-out0 = "CR3"
-qf_in0 = "CR4"
-qf_out0 = "CR5"
-alpha = "CR6"
-ds_lanes = "CR7"
+in1 = "CR3"
+out0 = "CR4"
+qf_in0 = "CR5"
+qf_in1 = "CR6"
+qf_out0 = "CR7"
 rows = "CR8"
-lastk = "CR9"
+full = "CR9"
+tail = "CR10"
+two = "CR11"
+pix = "CR12"
+pz = "CR13"
 
 [cases.default]
-in0_d1 = 2
-in0_d2 = 60
-out0_d2 = 60
-out0_d3 = 80
-numel = 4800
