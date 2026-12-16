@@ -62,20 +62,23 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.linear.default(_v(ins[0], [1, 1, 1536], [1536, 1536, 1], 0), module.weight)
+    r0 = aten.linear.default(_v(ins[0], [1, 1, 256], [256, 256, 1], 0), module.weight)
     op0 = _pick(r0, 0)  # step 0
     op0 = r_(op0, "s0")  # stored
-    r0 = aten.add.Tensor(_v(ins[1], [1, 1, 576], [576, 576, 1], 0), _v(op0, [1, 1, 576], [576, 576, 1], 0))
+    r0 = aten.mul.Tensor(_v(ins[1], [1, 1, 560], [560, 560, 1], 0), _v(op0, [1, 1, 560], [560, 560, 1], 0))
     op1 = _pick(r0, 0)  # step 1
-    return {"out0": _out(op1, [1, 1, 576])}
+    return {"out0": _out(op1, [1, 1, 560])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    """Per 128-output tile, one row per K index: the tile's 128 weights for that K index."""
-    weight = module.weight.detach().double()
-    n, k = weight.shape
-    nb = (n + 127) // 128
-    padded = torch.nn.functional.pad(weight, (0, 0, 0, nb * 128 - n))
-    rows = padded.reshape(nb, 128, k).transpose(1, 2)
-    return {"w": rows.reshape(nb * k, 128).float().contiguous()}
+    import torch
+    W = module.weight  # [n, k]
+    n, k = W.shape
+    tiles = -(-n // 128)
+    pad = torch.zeros(tiles * 128, k, dtype=W.dtype)
+    pad[:n] = W
+    # w[t * k + kk, j] = W[t * 128 + j, kk]
+    w = pad.reshape(tiles, 128, k).permute(0, 2, 1).reshape(tiles * k, 128)
+    w = torch.cat([w, torch.zeros(1, 128, dtype=w.dtype)])  # one spare row: the last preload's look-ahead
+    return {"w": w.contiguous()}
