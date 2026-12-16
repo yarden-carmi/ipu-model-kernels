@@ -163,14 +163,14 @@ next_tap:
  {% for i in range(stride) %}ADD LR15 LR15 {{cr.row_steps}}.L ;;{% endfor %}
  SET LR4 CR0 ; INC LR5 {{stride}} ;;
  {% else %}
- SET LR4 CR0 ; INC LR5 {{stride}} ; ADD LR15 LR15 {{cr.wrap}} ;;
+ SET LR4 CR0 ; INC LR5 {{stride}} ; ADD LR15 LR15 {{cr.wrap}}.L ;;
  {% endif %}
  BLT.S LR5 {{cr.limits}}.H pixel ;;
  SET LR2 CR0 ; SET LR9 CR0 ; SET LR11 CR0 ;;
  SET LR4 CR0 ;;
  SET LR13 CR0 ; SET LR14 CR0 ; SET LR15 CR0 ;;
- {{step('LR13', out0_d3 * ([1, 128 // out0_d3]|max))}}
- {{step('LR14', (out0_d2 + ([1, 128 // out0_d3]|max) - 1) // ([1, 128 // out0_d3]|max))}}
+ {{step('LR13', out0_d3)}}
+ {{step('LR14', out0_d2)}}
  {{step('LR15', cout)}}
 transpose_output_channel:
  SET LR10 LR11 ; SET LR12 CR0 ;;
@@ -184,7 +184,12 @@ transpose_output_pixel:
  {{step('LR10', (cout + 127) // 128)}}
  BLT.S LR7 LR13 transpose_output_pixel ;;
  ACTIVATE.QUANTIZE {{act_out0|default('identity')}} {{full}} {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
- INC LR2 1 ; INC LR12 1 ;;
+ INC LR2 1 ;;
+ {% for i in range(((out0_d3 + 512 + (-out0_d3) % 128 + 127) // 128) - 1) %}
+ ACTIVATE.QUANTIZE identity {{cr.wrap}}.H {{cr.qf_out0}}.L {{cr.out0}} LR2 ;;
+ INC LR2 1 ;;
+ {% endfor %}
+ INC LR12 1 ;;
  BLT.S LR12 LR14 transpose_output_group ;;
  INC LR9 1 ; INC LR4 1 ;;
  BLT.S LR9 LR15 transpose_output_channel ;;
