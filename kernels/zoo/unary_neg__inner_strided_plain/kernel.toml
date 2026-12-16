@@ -52,11 +52,16 @@ shape = [1, 128]
 [inputs.posB]
 shape = [1, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 2)", 128]
+shape = ["out0_d0 * out0_d2 * ceil(out0_d1 / 2) * out0_d3 / 64", 128]
 [derived]
 full = "ds(128)"
 k480 = "480"
-nit = "out0_d2 * out0_d0"
+nit = "out0_d0 * out0_d2 * ceil(out0_d1 / 2) * out0_d3 / 128"
+rc8 = "out0_d3 / 2"
+rc9 = "128 + out0_d3 / 2"
+rc10 = "512 - out0_d3 / 2"
+rc11 = "128 - out0_d3 / 2"
+istep = "256 / out0_d3"
 [cases.default]
 formats = ["e2"]
 [abi]
@@ -67,5 +72,9 @@ out0 = "CR6"
 qf_in0 = "CR7"
 qf_out0 = "CR11"
 full = "CR12"
-k480 = "CR13"
+rc8 = "CR8"
+rc9 = "CR9"
+rc10 = "CR10"
+rc11 = "CR14"
 nit = "CR5"
+istep = "CR13"
