@@ -49,14 +49,15 @@ def _sub(module, prefix):
 def reference(module, *ins, _round=None, **params):
     aten = torch.ops.aten
     r_ = _round or (lambda t, where: t)
-    r0 = aten.add.Tensor(_v(ins[0], [1, 12, 128, 128], [196608, 16384, 128, 1], 0), module.op0_const0)
+    r0 = aten.add.Tensor(_v(ins[0], [1, 32, 480, 640], [9830400, 307200, 640, 1], 0), 3.0)
     op0 = _pick(r0, 0)  # step 0
-    return {"out0": _out(op0, [1, 12, 128, 128])}
+    return {"out0": _out(op0, [1, 32, 480, 640])}
 # ---- end of the frozen reference ----
 
 
 def fold(module, **params):
-    n, c, h, w = (params[f"in0_d{i}"] for i in range(4))
-    operand = module.op0_const0.expand(n, c, h, w)
-    operand = torch.nn.functional.pad(operand, (0, (-w) % 128))
-    return {"operand": operand.contiguous().reshape(-1, 128)}
+    # the scalar operand: one value (static_beta) in every lane of every row of the layout
+    beta = 3.0  # the reference's scalar addend (the frozen reference adds 3.0)
+    # the e3 output format tops out at 3.875: clamp x + 3 to it before the store (-hi bound row)
+    return {"operand": torch.full((1, 128), beta, dtype=torch.float32),
+            "neg_hi": torch.full((1, 128), -3.875, dtype=torch.float32)}

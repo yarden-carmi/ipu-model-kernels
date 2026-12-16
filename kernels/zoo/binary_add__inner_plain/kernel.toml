@@ -1,14 +1,14 @@
 [kernel]
-op = "binary_add_row"
-formats = ["e1"]
+op = "binary_add"
+formats = ["e3"]
 
 [params.broadcast]
 type = "str"
-choices = ["row"]
-default = "row"
+choices = ["scalar"]
+default = "scalar"
 [params.const]
 type = "int"
-min = 1
+min = 0
 max = 1
 default = 1
 [params.op]
@@ -17,14 +17,14 @@ choices = ["add"]
 default = "add"
 [params.inner]
 type = "int"
-min = 1
+min = 0
 max = 2147483647
-default = 16384
+default = 0
 [params.numel]
 type = "int"
 min = 1
 max = 2147483647
-default = 196608
+default = 9830400
 [params.in0_d0]
 type = "int"
 min = 1
@@ -34,17 +34,17 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 12
+default = 32
 [params.in0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 128
+default = 480
 [params.in0_d3]
 type = "int"
 min = 1
 max = 65536
-default = 128
+default = 640
 [params.out0_d0]
 type = "int"
 min = 1
@@ -54,33 +54,39 @@ default = 1
 type = "int"
 min = 1
 max = 65536
-default = 12
+default = 32
 [params.out0_d2]
 type = "int"
 min = 1
 max = 65536
-default = 128
+default = 480
 [params.out0_d3]
 type = "int"
 min = 1
 max = 65536
-default = 128
+default = 640
 
 [derived]
-chunks = "ceil(in0_d3 / 128)"
-rows = "in0_d0 * in0_d1 * in0_d2 * chunks"
-last_row = "rows - 1"
-penultimate_row = "rows - 2"
-tail = "ds(min(in0_d3, 128))"
+nch = "1 + ceil(in0_d3 / 128)"
+rows = "in0_d0 * in0_d1 * in0_d2 * nch"
+ncm1 = "ceil(out0_d3 / 128) - 1"
+lines_m1 = "in0_d0 * in0_d1 * in0_d2 - 1"
+tail = "ds(out0_d3 - 128 * ncm1)"
+out_rows = "out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)"
+zero_ds = "ds(0)"
 
 [inputs.in0]
 shape = ["rows", 128]
 range = [-2, 2]
 [inputs.operand]
-shape = ["rows", 128]
+shape = [1, 128]
 range = [-2, 2]
+[inputs.neg_hi]
+shape = [1, 128]
+[scratch.tmp]
+shape = [1, 128]
 [outputs.out0]
-shape = ["out0_d0 * out0_d1 * out0_d2 * ceil(out0_d3 / 128)", 128]
+shape = ["out_rows", 128]
 
 [abi]
 in0 = "CR2"
@@ -89,10 +95,12 @@ out0 = "CR4"
 qf_in0 = "CR5"
 qf_operand = "CR6"
 qf_out0 = "CR7"
-rows = "CR8"
-last_row = "CR9"
-penultimate_row = "CR11"
+lines_m1 = "CR8"
+ncm1 = "CR9"
 tail = "CR10"
+zero_ds = "CR13"
+neg_hi = "CR14"
+tmp = "CR12"
 
 [cases.default]
-broadcast = "row"
+broadcast = "scalar"
