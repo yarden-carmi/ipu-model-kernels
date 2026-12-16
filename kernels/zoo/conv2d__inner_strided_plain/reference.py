@@ -95,12 +95,12 @@ def fold(module, **params):
     taps = padded.reshape(blocks, 128, ci, kh, kw).permute(0, 3, 4, 2, 1)
     raw[:, 1:] = taps.reshape(blocks, -1, 128)
     _, exponent = torch.frexp(raw.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exponent - 6)
-    high = (raw / step).round().clamp(-63, 63) * step
+    step = torch.exp2(exponent - 5)
+    high = (raw / step).round().clamp(-31, 31) * step
     residual = raw - high
     _, exponent = torch.frexp(residual.abs().amax(dim=-1, keepdim=True))
-    step = torch.exp2(exponent - 6)
-    middle = (residual / step).round().clamp(-63, 63) * step
+    step = torch.exp2(exponent - 5)
+    middle = (residual / step).round().clamp(-31, 31) * step
     return {'weights': torch.cat((torch.stack((high, middle, residual - middle), dim=-2).reshape(-1, 128), raw.new_zeros((1, 128))))}
     if kh == kw == 3 and params['stride'] <= 2 and params['padding'] <= 1:
         if params['stride'] == 1 and params['in0_d3'] <= 128 and params['out0_d3'] <= 128:
